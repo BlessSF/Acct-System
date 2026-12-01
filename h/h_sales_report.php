@@ -1253,7 +1253,7 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
 <div class="sr-wrap">
 <div class="sr-card">
 <div class="sr2-sumhead"><span>Summary report</span><span><?= date('D, M j, Y', strtotime($fDate)) ?></span></div>
-<div class="sr2-g" style="--n:7">
+<div class="sr2-g" style="--n:5">
   <div class="sr2-gh">Sales build-up<span id="sr2-sum-gross"></span></div>
   <div class="sr-row green">
     <div class="sr-label">Gross Sales <span style="font-size:.65rem;opacity:.7">(auto: Z Reading + Additional Sales − Service Charge + Discount − Marketing Pull Out)</span></div>
@@ -1265,16 +1265,12 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     <div class="sr-note" style="color:#fff">(separate deposit slip)</div>
   </div>
   <div class="sr-row green">
-    <div class="sr-label">Carwash Sales</div>
-    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="carwash_sales" value="<?= $v('carwash_sales') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-  </div>
-  <div class="sr-row green">
     <div class="sr-label">Z Reading Gross <span style="font-size:.65rem;opacity:.7">(auto: DINE IN + Marketing Pullout + Grab + GC Sold (Gift Card) + Bar Sales + Carwash Sales + Advance Payment)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="z_reading_gross" value="<?= $fmt($zReadingGrossCalc) ?>" readonly tabindex="-1"></div>
   </div>
-  <div class="sr-row pink-val">
-    <div class="sr-label">Marketing Pull Out <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
+  <div class="sr-row green">
+    <div class="sr-label">Carwash Sales</div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="carwash_sales" value="<?= $v('carwash_sales') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row pink-val">
     <div class="sr-label">Bar Sales <span style="font-size:.65rem;opacity:.7">(auto from Bar Sales)</span></div>
@@ -1296,7 +1292,7 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="late_payment_card" value="<?= $v('late_payment_card') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
 </div>
-<div class="sr2-g" style="--n:10">
+<div class="sr2-g" style="--n:11">
   <div class="sr2-gh neg">Less from Gross Sales → Net Sales<span id="sr2-sum-less"></span></div>
   <div class="sr-row green">
     <div class="sr-label">Sales of the day Swipe (MAYA)</div>
@@ -1318,6 +1314,10 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
   <div class="sr-row pink-val">
     <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from GC Sold)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftCardCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Marketing Pull Out <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
     <div class="sr-label">Discount <span style="font-size:.65rem;opacity:.7">(auto from Discount col)</span></div>
