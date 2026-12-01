@@ -272,12 +272,23 @@ try {
     foreach ($diStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $salesRows[$r['report_date']]['_cancelled_total'] = (float)$r['cancelled_total'];
     }
+
+    // ADVANCE PAYMENT and GC SOLD come straight from the Sales Report's own boxes
+    // (so they are right even for days saved before those boxes fed the summary).
+    $dtStmt = $pdo->prepare("SELECT report_date, section, COALESCE(SUM(amount),0) AS total
+        FROM h_sales_detail_rows WHERE store_name='H' AND section IN ('advance_payment','gc_sold')
+        AND YEAR(report_date)=? AND MONTH(report_date)=? GROUP BY report_date, section");
+    $dtStmt->execute([$fYear, $fMonth]);
+    foreach ($dtStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if (!isset($salesRows[$r['report_date']])) continue;     // only days that have a Sales Report
+        $salesRows[$r['report_date']]['_' . $r['section'] . '_total'] = (float)$r['total'];
+    }
 } catch (Throwable $ignored) {}
 
 // Map: Summary Report column => H Sales Report source column (or a
 // computed key above). Fields with no clear 1:1 source — Gross Sales
 // Excl Mktg, Store Gross, Total Deductions (all computed here), Paid,
-// Advance Payment, GC Sponsor/Marketing, Personal, Cash Deposit, Other
+// GC Sponsor/Marketing, Personal, Cash Deposit, Other
 // Sales, and both Remarks — have no equivalent in h_sales_report and
 // stay manual entries, same as before.
 $SALES_MAP = [
@@ -290,7 +301,8 @@ $SALES_MAP = [
     'unpaid'                => 'unpaid_med_credit',
     'grab'                  => 'grab_sales',
     'bank_trans'            => 'bank_transfer_cheque',
-    'gc_sold'                => 'gift_card',
+    'advance_payment'        => '_advance_payment_total',   // Sales Report > ADVANCE PAYMENT box total
+    'gc_sold'                => '_gc_sold_total',           // Sales Report > GC SOLD box total (= Gift Card)
     'discount'               => 'discount',
     'marketing_pull_out'     => 'marketing_pull_out',
     'expenses'               => 'pcf_expenses',
@@ -657,7 +669,7 @@ include '../layout.php';
     <td class="g-deduct"><input type="text" inputmode="decimal" autocomplete="off" class="<?=$cls('cancelled_transaction')?>" data-col="cancelled_transaction" data-row="<?=$rid?>" value="<?=$dv('cancelled_transaction')?>" placeholder="0.00" <?=$attrs('cancelled_transaction')?>></td>
     <td class="g-deduct"><input type="text" inputmode="decimal" autocomplete="off" class="<?=$cls('unpaid')?>" data-col="unpaid"                data-row="<?=$rid?>" value="<?=$dv('unpaid')?>"                placeholder="0.00" <?=$attrs('unpaid')?>></td>
     <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="sri" data-col="paid"                  data-row="<?=$rid?>" value="<?=$dv('paid')?>"                  placeholder="0.00" oninput="changed(this)"></td>
-    <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="sri" data-col="advance_payment"       data-row="<?=$rid?>" value="<?=$dv('advance_payment')?>"       placeholder="0.00" oninput="changed(this)"></td>
+    <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="<?=$cls('advance_payment')?>" data-col="advance_payment"       data-row="<?=$rid?>" value="<?=$dv('advance_payment')?>"       placeholder="0.00" <?=$attrs('advance_payment')?>></td>
     <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="<?=$cls('grab')?>" data-col="grab"                  data-row="<?=$rid?>" value="<?=$dv('grab')?>"                  placeholder="0.00" <?=$attrs('grab')?>></td>
     <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="<?=$cls('bank_trans')?>" data-col="bank_trans"            data-row="<?=$rid?>" value="<?=$dv('bank_trans')?>"            placeholder="0.00" <?=$attrs('bank_trans')?>></td>
     <td class="g-income"><input type="text" inputmode="decimal" autocomplete="off" class="sri" data-col="gc_sponsor_marketing"  data-row="<?=$rid?>" value="<?=$dv('gc_sponsor_marketing')?>"  placeholder="0.00" oninput="changed(this)"></td>
