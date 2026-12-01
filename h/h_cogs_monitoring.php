@@ -41,8 +41,10 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `h_cogs_mon_set` (
     `cogs_max_pct` decimal(5,2) NOT NULL DEFAULT 30.50,
     `beg_cogs` decimal(14,2) NOT NULL DEFAULT 0.00,
     `end_cogs` decimal(14,2) NOT NULL DEFAULT 0.00,
+    `sales_adj` decimal(14,2) NOT NULL DEFAULT 0.00,
     PRIMARY KEY (`ym`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+try { if (!$pdo->query("SHOW COLUMNS FROM h_cogs_mon_set LIKE 'sales_adj'")->fetch()) $pdo->exec("ALTER TABLE h_cogs_mon_set ADD COLUMN `sales_adj` decimal(14,2) NOT NULL DEFAULT 0.00"); } catch (Throwable $e) {}
 
 // COGS columns of the sheet: F + H + I + K + L + M
 const HC_COGS = ['commi_cogs','gulay_store','gulay_exp','direct','carwash','tube_ice'];
@@ -92,9 +94,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === '
         $ym = $_POST['ym'] ?? '';
         if (!preg_match('/^\d{4}-\d{2}$/', $ym)) { echo json_encode(['ok'=>false,'msg'=>'Bad month']); exit; }
         $n = fn($k) => round((float)str_replace(',', '', $_POST[$k] ?? 0), 2);
-        $pdo->prepare("INSERT INTO h_cogs_mon_set (ym,cogs_max_pct,beg_cogs,end_cogs) VALUES (?,?,?,?)
-            ON DUPLICATE KEY UPDATE cogs_max_pct=VALUES(cogs_max_pct),beg_cogs=VALUES(beg_cogs),end_cogs=VALUES(end_cogs)")
-            ->execute([$ym,$n('cogs_max_pct'),$n('beg_cogs'),$n('end_cogs')]);
+        $pdo->prepare("INSERT INTO h_cogs_mon_set (ym,cogs_max_pct,beg_cogs,end_cogs,sales_adj) VALUES (?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE cogs_max_pct=VALUES(cogs_max_pct),beg_cogs=VALUES(beg_cogs),end_cogs=VALUES(end_cogs),sales_adj=VALUES(sales_adj)")
+            ->execute([$ym,$n('cogs_max_pct'),$n('beg_cogs'),$n('end_cogs'),$n('sales_adj')]);
         echo json_encode(['ok'=>true]);
     } catch (Throwable $e) { echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]); }
     exit;
@@ -160,7 +162,7 @@ function hcParseSheet(array $rows): ?array {
     $hr = hcHeaderRow($rows); if (!$hr) return null;
     [$map, $maxC, $txt] = hcMapColumns($rows, $hr);
     if (!isset($map['gross']) || count($map) < 4) return null;
-    $days = []; $forms = []; $limit = null; $beg = null; $end = null; $nums = [];
+    $days = []; $forms = []; $limit = null; $beg = null; $end = null; $adj = null; $nums = [];
     $maxRow = $rows ? max(array_keys($rows)) : 0;
     for ($r = $hr + 3; $r <= $maxRow; $r++) {
         if (empty($rows[$r])) continue;
@@ -168,7 +170,9 @@ function hcParseSheet(array $rows): ?array {
         if ($a && is_string($a['v'])) {                       // TOTAL / BEG COGS / END COGS … labels
             $s = strtoupper(trim($a['v']));
             $row = $rows[$r]; ksort($row);
-            $first = function () use ($row) { foreach ($row as $c => $cell) if ($c > 1 && ($n = hcCellNum($cell)) !== null) return $n; return null; };
+            $first = function () use ($row) { foreach ($row as $c => $cell) if ($c >= 2 && $c <= 3 && ($n = hcCellNum($cell)) !== null) return $n; return null; };   // value sits right next to the label (B/C) — stray numbers further right are not the summary
+            if ($s === 'TOTAL' && isset($map['gross']) && isset($row[$map['gross']]['f'])
+                && preg_match('/^\s*SUM\([^)]*\)\s*\+\s*([0-9]+(?:\.[0-9]+)?)\s*$/i', $row[$map['gross']]['f'], $mm)) $adj = (float)$mm[1];   // =SUM(X7:X38)+132960
             if (preg_match('/^BEG\s*COGS/', $s)) $beg = $first();
             elseif (preg_match('/^END\s*COGS/', $s)) $end = $first();
             continue;
@@ -195,7 +199,7 @@ function hcParseSheet(array $rows): ?array {
         $lab = $txt($hr + 2, $c) ?: ($txt($hr + 1, $c) ?: $txt($hr, $c));
         if ($lab !== '' && !preg_match('/TOTAL|^%|AUTO WARNED|MP COST|ACCTG|EXTRA FEES|OTHERS EXPENSES|GULAY EXPENSES|FRONTLINE|COPY/', $lab)) $unmapped[] = $lab;
     }
-    return ['days' => $days, 'forms' => $forms, 'limit' => $limit, 'beg' => $beg, 'end' => $end, 'unmapped' => array_values(array_unique($unmapped))];
+    return ['days' => $days, 'forms' => $forms, 'limit' => $limit, 'beg' => $beg, 'end' => $end, 'adj' => $adj, 'unmapped' => array_values(array_unique($unmapped))];
 }
 function hcDominantYm(array $days): ?string {
     $c = []; foreach (array_keys($days) as $d) { $m = substr($d, 0, 7); $c[$m] = ($c[$m] ?? 0) + 1; }
@@ -265,11 +269,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['ajax_action'] ?? '
         $setOut = null;
         if ($applySet) {
             $cur = $pdo->prepare("SELECT * FROM h_cogs_mon_set WHERE ym=?"); $cur->execute([$tYm]);
-            $cur = $cur->fetch(PDO::FETCH_ASSOC) ?: ['cogs_max_pct' => 30.5, 'beg_cogs' => 0, 'end_cogs' => 0];
-            $setOut = ['cogs_max_pct' => $p['limit'] ?? (float)$cur['cogs_max_pct'], 'beg_cogs' => $p['beg'] ?? (float)$cur['beg_cogs'], 'end_cogs' => $p['end'] ?? (float)$cur['end_cogs']];
-            $pdo->prepare("INSERT INTO h_cogs_mon_set (ym,cogs_max_pct,beg_cogs,end_cogs) VALUES (?,?,?,?)
-                ON DUPLICATE KEY UPDATE cogs_max_pct=VALUES(cogs_max_pct),beg_cogs=VALUES(beg_cogs),end_cogs=VALUES(end_cogs)")
-                ->execute([$tYm, round($setOut['cogs_max_pct'], 2), round($setOut['beg_cogs'], 2), round($setOut['end_cogs'], 2)]);
+            $cur = $cur->fetch(PDO::FETCH_ASSOC) ?: ['cogs_max_pct' => 30.5, 'beg_cogs' => 0, 'end_cogs' => 0, 'sales_adj' => 0];
+            $setOut = ['cogs_max_pct' => $p['limit'] ?? (float)$cur['cogs_max_pct'], 'beg_cogs' => $p['beg'] ?? (float)$cur['beg_cogs'], 'end_cogs' => $p['end'] ?? (float)$cur['end_cogs'], 'sales_adj' => $p['adj'] ?? (float)$cur['sales_adj']];
+            $pdo->prepare("INSERT INTO h_cogs_mon_set (ym,cogs_max_pct,beg_cogs,end_cogs,sales_adj) VALUES (?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE cogs_max_pct=VALUES(cogs_max_pct),beg_cogs=VALUES(beg_cogs),end_cogs=VALUES(end_cogs),sales_adj=VALUES(sales_adj)")
+                ->execute([$tYm, round($setOut['cogs_max_pct'], 2), round($setOut['beg_cogs'], 2), round($setOut['end_cogs'], 2), round($setOut['sales_adj'], 2)]);
         }
         $pdo->commit();
         echo json_encode(['ok' => true, 'imported' => $imported, 'kept' => $kept, 'outside' => $outside, 'settings' => $setOut, 'unmapped' => $p['unmapped'], 'ym' => $tYm]);
@@ -294,7 +298,7 @@ foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $byDate[$r['entry_date']] = $r;
 
 $ss = $pdo->prepare("SELECT * FROM h_cogs_mon_set WHERE ym=?");
 $ss->execute([$ym]);
-$set = $ss->fetch(PDO::FETCH_ASSOC) ?: ['cogs_max_pct'=>30.5,'beg_cogs'=>0,'end_cogs'=>0];
+$set = $ss->fetch(PDO::FETCH_ASSOC) ?: ['cogs_max_pct'=>30.5,'beg_cogs'=>0,'end_cogs'=>0,'sales_adj'=>0];
 $maxPct = (float)$set['cogs_max_pct'];
 
 $tot = array_fill_keys(HC_KEYS, 0.0);
@@ -337,7 +341,9 @@ $n2  = fn($v) => ((float)$v == 0) ? '' : number_format((float)$v, 2, '.', '');
 $fmt = fn($v) => number_format((float)$v, 2);
 $pct = fn($v) => number_format((float)$v, 2) . '%';
 $accuCogs = $tc['cogs'];
-$totalCogsSum = (float)$set['beg_cogs'] + $accuCogs - (float)$set['end_cogs'];
+$accuSales    = $tc['gross'] + (float)($set['sales_adj'] ?? 0);                 // ACCU SALES  = gross sales total (+ manual add-on)
+$totalCogsSum = (float)$set['beg_cogs'] + $accuCogs - (float)$set['end_cogs'];  // TOTAL COGS  = BEG + ACCU − END
+$totalPct     = $accuSales > 0 ? $totalCogsSum / $accuSales * 100 : 0;          // COGS%       = TOTAL COGS / ACCU SALES
 
 // column groups in sheet order (key => label)
 $G_KITCHEN = ['kitchen_cogs'=>'BILLING TO COMMI<br>(COGS)','kitchen_noncogs'=>'BILLING TO COMMI<br>(NON COGS)'];
@@ -480,20 +486,20 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
   </div>
 </div>
 
-<!-- Month settings + Total COGS % Average Summary -->
-<div class="card cm-set" style="margin-top:14px">
-  <div class="cm-set-t">Total COGS % Average Summary — <?=$months[$fMonth-1]?> <?=$fYear?></div>
-  <div class="cm-set-g">
-    <label>ACCU SALES (gross sales total)<input class="ci" id="a_sales" readonly value="<?=$fmt($tc['gross'])?>"></label>
-    <label>BEG COGS<input class="ci" id="s_beg" inputmode="decimal" value="<?=$n2($set['beg_cogs'])?>"></label>
-    <label>ACCU COGS (total COGS)<input class="ci" id="a_cogs" readonly value="<?=$fmt($accuCogs)?>"></label>
-    <label>END COGS (month end amount)<input class="ci" id="s_end" inputmode="decimal" value="<?=$n2($set['end_cogs'])?>"></label>
-    <label>COGS limit % (COGS PASSED if below)<input class="ci" id="s_max" inputmode="decimal" value="<?=rtrim(rtrim(number_format($maxPct,2,'.',''),'0'),'.')?>"></label>
-  </div>
-  <div class="cm-tg">
-    <div><span>TOTAL COGS (BEG + ACCU − END)</span><b id="t_total"><?=$fmt($totalCogsSum)?></b></div>
-    <div><span>COGS %</span><b id="t_pct"><?= $tc['gross'] > 0 ? $pct($totalCogsSum / $tc['gross'] * 100) : '0.00%' ?></b></div>
-  </div>
+<!-- Total COGS % Average Summary (same layout & formulas as the sheet) -->
+<div class="card cm-set cm-sum" style="margin-top:14px">
+  <div class="sm-title">Total COGS % Average Summary — <?=$months[$fMonth-1]?> <?=$fYear?></div>
+  <table class="sm-tbl">
+    <tr><td class="l">ACCU SALES</td><td class="v"><input class="ci" id="a_sales" readonly value="<?=$fmt($accuSales)?>"></td><td class="n">(gross sales total + add'l sales)</td></tr>
+    <tr><td class="l sub">ADD'L SALES</td><td class="v"><input class="ci" id="s_adj" inputmode="decimal" value="<?=$n2($set['sales_adj'] ?? 0)?>"></td><td class="n">(optional — extra sales not in the daily rows)</td></tr>
+    <tr><td class="l">BEG COGS</td><td class="v"><input class="ci" id="s_beg" inputmode="decimal" value="<?=$n2($set['beg_cogs'])?>"></td><td class="n"></td></tr>
+    <tr><td class="l">ACCU COGS</td><td class="v"><input class="ci" id="a_cogs" readonly value="<?=$fmt($accuCogs)?>"></td><td class="n">(total COGS of the month)</td></tr>
+    <tr><td class="l">END COGS</td><td class="v"><input class="ci" id="s_end" inputmode="decimal" value="<?=$n2($set['end_cogs'])?>"></td><td class="n red">(Month end amount)</td></tr>
+    <tr class="gry"><td class="l">TOTAL COGS</td><td class="v"><span id="t_total"><?=$fmt($totalCogsSum)?></span></td><td class="n red">(Don't input this cell)</td></tr>
+    <tr class="big"><td class="l">COGS%</td><td class="v" colspan="2"><div class="pctbox <?= $accuSales > 0 ? ($totalPct < $maxPct ? 'ok' : 'bad') : '' ?>" id="t_box"><span id="t_pct"><?=$pct($totalPct)?></span></div></td></tr>
+    <tr><td class="l sub">COGS LIMIT %</td><td class="v"><input class="ci" id="s_max" inputmode="decimal" value="<?=rtrim(rtrim(number_format($maxPct,2,'.',''),'0'),'.')?>"></td><td class="n">(COGS PASSED if below)</td></tr>
+  </table>
+  <div class="sm-f">TOTAL COGS = BEG COGS + ACCU COGS − END COGS &nbsp;·&nbsp; COGS% = TOTAL COGS ÷ ACCU SALES</div>
 </div>
 
 <style>
@@ -542,6 +548,24 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
 .stc { width:34px; text-align:center; }
 .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:transparent; }
 .dot.saving { background:#d69e2e; } .dot.ok { background:#2f855a; } .dot.err { background:#c0182b; }
+.cm-sum { padding:0; overflow:hidden; max-width:760px; }
+.sm-title { background:#22d3ee; color:#0a2a33; font-weight:800; font-size:1rem; padding:8px 14px; }
+.sm-tbl { width:100%; border-collapse:collapse; }
+.sm-tbl td { border:1px solid var(--border); padding:3px 8px; }
+.sm-tbl td.l { font-weight:800; font-size:.82rem; width:170px; white-space:nowrap; }
+.sm-tbl td.l.sub { font-weight:600; color:var(--subtext2); font-size:.74rem; }
+.sm-tbl td.v { text-align:right; font-family:var(--font-m); font-size:.85rem; width:220px; }
+.sm-tbl td.n { font-size:.68rem; color:var(--subtext2); border-left:0; }
+.sm-tbl td.n.red { color:#e11d2e; }
+.sm-tbl .ci { border:0 !important; background:transparent !important; box-shadow:none !important; padding:5px 4px !important; font-weight:700; }
+.sm-tbl .ci:not([readonly]):hover, .sm-tbl .ci:not([readonly]):focus { background:#f0fdf4 !important; }
+.sm-tbl tr.gry td { background:#d9d9d9; }
+.sm-tbl tr.gry td.v span { font-weight:800; }
+.sm-tbl tr.big td.l { font-size:2rem; font-weight:900; padding:8px; }
+.sm-tbl tr.big td.v { padding:0; }
+.pctbox { background:#9ca3af; color:#fff; font-size:2rem; font-weight:800; text-align:center; padding:10px; min-height:56px; }
+.pctbox.bad { background:#ff0000; } .pctbox.ok { background:#16a34a; }
+.sm-f { font-family:var(--font-m); font-size:.62rem; color:var(--subtext2); padding:8px 14px; }
 .cm-set { padding:14px 18px; }
 .cm-set-t { font-family:var(--font-m); font-size:.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#2f855a; margin-bottom:10px; }
 .cm-set-g { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
@@ -604,10 +628,13 @@ function refreshTotals() {
   document.getElementById('c_cogs_box').className = 'cm-card ' + (c.gross ? (over ? 'bad' : 'ok') : '');
   txt('c_cogsSt', c.status);
   // Total COGS % Average Summary:  TOTAL COGS = BEG + ACCU − END ;  COGS% = TOTAL COGS / ACCU SALES
-  document.getElementById('a_sales').value = money(c.gross);
+  const accuSales = c.gross + setting('s_adj');
+  document.getElementById('a_sales').value = money(accuSales);
   document.getElementById('a_cogs').value  = money(c.cogs);
   const total = setting('s_beg') + c.cogs - setting('s_end');
-  txt('t_total', money(total)); txt('t_pct', (c.gross > 0 ? total / c.gross * 100 : 0).toFixed(2) + '%');
+  const tp = accuSales > 0 ? total / accuSales * 100 : 0;
+  txt('t_total', money(total)); txt('t_pct', tp.toFixed(2) + '%');
+  document.getElementById('t_box').className = 'pctbox ' + (accuSales > 0 ? (tp < setting('s_max') ? 'ok' : 'bad') : '');
 }
 
 // ── autosave (per row, debounced) ──
@@ -655,7 +682,7 @@ document.querySelectorAll('.cm-set .ci:not([readonly])').forEach(el => {
 });
 async function saveSettings() {
   const fd = new FormData(); fd.append('ajax_action','save_settings'); fd.append('ym', YM);
-  fd.append('cogs_max_pct', setting('s_max')); fd.append('beg_cogs', setting('s_beg')); fd.append('end_cogs', setting('s_end'));
+  fd.append('cogs_max_pct', setting('s_max')); fd.append('beg_cogs', setting('s_beg')); fd.append('end_cogs', setting('s_end')); fd.append('sales_adj', setting('s_adj'));
   try { await fetch('h_cogs_monitoring.php', {method:'POST', body:fd}); } catch (e) {}
 }
 refreshTotals();
