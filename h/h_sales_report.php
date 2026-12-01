@@ -773,6 +773,30 @@ body.page-h_sales_report.sr2 #replenRow { display:none !important; }
 /* entry boxes laid out in rows of 4 like the Excel listing (2 per row on smaller screens) */
 body.page-h_sales_report.sr2 .sub-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
 @media (min-width:1750px) { body.page-h_sales_report.sr2 .sub-grid { grid-template-columns:repeat(4,minmax(0,1fr)) !important; } }
+/* Excel arrangement: 5 across on wide screens (Marketing | Grab | Expenses | Late | Advance Deposit), 2nd row Advance Payment | GC Sponsorship | GC Sold */
+body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(2,minmax(0,1fr)) !important; align-items:start; }
+body.page-h_sales_report.sr2 .sub-grid.sr2-xl .extra-section-col { margin:0 !important; min-width:0; }
+@media (min-width:1150px) { body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(3,minmax(0,1fr)) !important; } }
+@media (min-width:1700px) {
+  body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.55fr) !important; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=marketing_pullout] { grid-column:1; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=grab]              { grid-column:2; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=expenses]          { grid-column:3; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=late_payment]      { grid-column:4; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .extra-section-col[data-xsec=advance_deposit] { grid-column:5; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=advance_payment]   { grid-column:1; grid-row:2; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sponsorship]    { grid-column:2; grid-row:2; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sold]           { grid-column:3; grid-row:2; }
+}
+/* ── 5 boxes side by side: Name | Amount | ✕ always stay on ONE line (compact, never wrapped underneath) ── */
+body.page-h_sales_report.sr2 .sr2-xl .sub-rows { padding:2px 8px 0 !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-row { display:grid !important; grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:4px 0 !important; align-items:center; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-col-hdr { grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:8px 8px 2px !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp { width:100% !important; min-width:0 !important; background:var(--inp) !important; border:1px solid var(--line) !important; border-radius:6px !important; padding:6px 5px !important; font-size:.76rem !important; text-overflow:ellipsis; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp.num { padding-right:6px !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp:focus { border-color:var(--acc) !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-row .btn-del-row { width:18px !important; height:18px !important; min-width:0 !important; margin:0 !important; padding:0 !important; font-size:.6rem !important; line-height:1 !important; justify-self:center; opacity:1 !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-col .btn-add-row { margin:2px 8px 6px !important; }
 /* Excel-style placement (wide screens): Marketing Pull Out under Grab; Deposit / Late / Cash-out tall beside it */
 @media (min-width:1750px) {
   body.page-h_sales_report.sr2 #subsec-in .sub-col[data-section=grab] { grid-column:1; grid-row:1; }
@@ -1141,39 +1165,13 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     </div>
 <?php }; ?>
 
-<div class="sr2-eyebrow">Sales &amp; payments <i>— type each entry; totals feed the Summary</i></div>
-<div class="sr-section">
-  <div class="sub-grid" id="subsec-row1">
-    <?php
-    $renderCol('grab', 'GRAB');
-    $renderCol('late_payment', 'LATE PAYMENT');
-    $renderCol('advance_payment', 'ADVANCE PAYMENT');
-    ?>
-  </div>
-</div>
-
-<div class="sr2-eyebrow">Pull-outs &amp; expenses</div>
-<div class="sr-section">
-  <div class="sub-grid" id="subsec-row2">
-    <?php
-    $renderCol('marketing_pullout', 'MARKETING PULLOUT', 'sr2-out');
-    $renderCol('expenses', 'EXPENSES', 'sr2-out');
-    $renderCol('gc_sponsorship', 'GC SPONSORSHIP', 'sr2-out');
-    $renderCol('gc_sold', 'GC SOLD', 'sr2-out');
-    ?>
-  </div>
-</div>
-
-<div class="sr2-eyebrow">Advance deposit &amp; bar sales</div>
-<!-- ══════════════════════════════════════════════════════════
-     EXTRA SECTIONS: Advance Deposit | Bar Sales
-════════════════════════════════════════════════════════════ -->
-<div class="extra-sections-row">
-<?php foreach ($EXTRA_SECS as $sec => $cfg):
+<?php
+// Advance Deposit / Bar Sales tables — rendered through a closure so Advance Deposit can sit in the Excel-style grid
+$renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     $secRows = $extraDetails[$sec] ?? [];
     $ncols   = count($cfg['cols']);
 ?>
-<div class="sr-section sr2-dine extra-section-col">
+<div class="sr-section sr2-dine extra-section-col" data-xsec="<?= $sec ?>">
   <div class="sr-section-title dark-red"><?= $cfg['label'] ?></div>
   <div style="overflow-x:auto">
   <table class="di-table extra-table" data-section="<?= $sec ?>">
@@ -1213,7 +1211,32 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
   </div>
   <button class="btn-add-row" onclick="addExtraRow('<?= $sec ?>')">+ Add Row</button>
 </div>
-<?php endforeach; ?>
+<?php }; ?>
+
+<!-- ══════════════════════════════════════════════════════════
+     ENTRY BOXES — arranged like the Excel sheet:
+       row 1: MARKETING PULLOUT | GRAB | EXPENSES | LATE PAYMENT | ADVANCE DEPOSIT
+       row 2: ADVANCE PAYMENT   | GC SPONSORSHIP | GC SOLD
+════════════════════════════════════════════════════════════ -->
+<div class="sr2-eyebrow">Entries <i>— same arrangement as the Excel sheet; totals feed the Summary</i></div>
+<div class="sr-section">
+  <div class="sub-grid sr2-xl" id="subsec-xl">
+    <?php
+    $renderCol('marketing_pullout', 'MARKETING PULLOUT', 'sr2-out');
+    $renderCol('grab', 'GRAB');
+    $renderCol('expenses', 'EXPENSES', 'sr2-out');
+    $renderCol('late_payment', 'LATE PAYMENT');
+    $renderExtra('advance_deposit', $EXTRA_SECS['advance_deposit']);
+    $renderCol('advance_payment', 'ADVANCE PAYMENT');
+    $renderCol('gc_sponsorship', 'GC SPONSORSHIP', 'sr2-out');
+    $renderCol('gc_sold', 'GC SOLD', 'sr2-out');
+    ?>
+  </div>
+</div>
+
+<div class="sr2-eyebrow">Bar sales</div>
+<div class="extra-sections-row">
+<?php $renderExtra('bar_sales', $EXTRA_SECS['bar_sales']); ?>
 </div>
 
 </div><!-- /.sr-main -->
