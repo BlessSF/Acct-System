@@ -303,6 +303,8 @@ $maxPct = (float)$set['cogs_max_pct'];
 
 $tot = array_fill_keys(HC_KEYS, 0.0);
 foreach ($byDate as $r) foreach (HC_KEYS as $k) $tot[$k] += (float)$r[$k];
+$salesAdj = (float)($set['sales_adj'] ?? 0);
+$tot['gross'] += $salesAdj;          // TOTAL row gross sales = SUM(days) + add'l sales
 $tc = hcCalc($tot, $maxPct);
 
 // ── CSV export (same column order as the Excel) ──────────
@@ -341,7 +343,7 @@ $n2  = fn($v) => ((float)$v == 0) ? '' : number_format((float)$v, 2, '.', ','); 
 $fmt = fn($v) => number_format((float)$v, 2);
 $pct = fn($v) => number_format((float)$v, 2) . '%';
 $accuCogs = $tc['cogs'];
-$accuSales    = $tc['gross'] + (float)($set['sales_adj'] ?? 0);                 // ACCU SALES  = gross sales total (+ manual add-on)
+$accuSales    = $tc['gross'];                                                   // ACCU SALES  = gross sales TOTAL (already includes add'l sales)
 $totalCogsSum = (float)$set['beg_cogs'] + $accuCogs - (float)$set['end_cogs'];  // TOTAL COGS  = BEG + ACCU − END
 $totalPct     = $accuSales > 0 ? $totalCogsSum / $accuSales * 100 : 0;          // COGS%       = TOTAL COGS / ACCU SALES
 
@@ -474,7 +476,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
         <?php foreach (array_merge(array_keys($G_KITCHEN), array_keys($G_COMMI), array_keys($G_GULAY), array_keys($G_OTHERS), array_keys($G_NONCOGS)) as $k): ?><td data-t="<?=$k?>"><?=$fmt($tot[$k])?></td><?php endforeach; ?>
         <td data-t="cogs"><?=$fmt($tc['cogs'])?></td>
         <td data-t="cogsPct"><?=$pct($tc['cogsPct'])?></td>
-        <td data-t="gross"><?=$fmt($tot['gross'])?></td>
+        <td class="gt"><div data-t="gross"><?=$fmt($tot['gross'])?></div><input class="ci adj" id="t_adj" inputmode="decimal" autocomplete="off" placeholder="+ add'l sales" title="Add to the gross sales total, e.g. 132,960 (same as =SUM(X7:X38)+132960)" value="<?=$n2($set['sales_adj'] ?? 0)?>"></td>
         <td data-t="status"><?=$tc['status']?></td>
         <td data-t="gas_kg"><?=$fmt($tot['gas_kg'])?></td><td data-t="gas_amt"><?=$fmt($tot['gas_amt'])?></td>
         <td data-t="manpower"><?=$fmt($tot['manpower'])?></td>
@@ -490,7 +492,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
 <div class="card cm-set cm-sum" style="margin-top:14px">
   <div class="sm-title">Total COGS % Average Summary — <?=$months[$fMonth-1]?> <?=$fYear?></div>
   <table class="sm-tbl">
-    <tr><td class="l">ACCU SALES</td><td class="v"><input class="ci" id="a_sales" readonly value="<?=$fmt($accuSales)?>"></td><td class="n">(gross sales total + add'l sales)</td></tr>
+    <tr><td class="l">ACCU SALES</td><td class="v"><input class="ci" id="a_sales" readonly value="<?=$fmt($accuSales)?>"></td><td class="n">(gross sales TOTAL, incl. add'l sales)</td></tr>
     <tr><td class="l sub">ADD'L SALES</td><td class="v"><input class="ci" id="s_adj" inputmode="decimal" value="<?=$n2($set['sales_adj'] ?? 0)?>"></td><td class="n">(optional — extra sales not in the daily rows)</td></tr>
     <tr><td class="l">BEG COGS</td><td class="v"><input class="ci" id="s_beg" inputmode="decimal" value="<?=$n2($set['beg_cogs'])?>"></td><td class="n"></td></tr>
     <tr><td class="l">ACCU COGS</td><td class="v"><input class="ci" id="a_cogs" readonly value="<?=$fmt($accuCogs)?>"></td><td class="n">(total COGS of the month)</td></tr>
@@ -544,6 +546,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
 .cm-tbl .ci:hover { border-color:var(--border); }
 .cm-tbl .ci:focus, .cm-set .ci:focus { outline:none; border-color:#2f855a; background:#fff; box-shadow:0 0 0 2px rgba(47,133,90,.15); }
 .cm-tbl tfoot td { background:#bbf7d0; color:#14532d; font-weight:800; padding:6px 8px; border:1px solid #86d9a5; text-align:right; white-space:nowrap; }
+.cm-tbl tfoot td.gt .ci.adj { display:block; margin-top:3px; background:#fff; border:1px dashed #16a34a; color:#14532d; font-size:.66rem; font-weight:700; min-width:110px; }
 .cm-tbl tfoot td:first-child { text-align:left; }
 .cm-tbl tfoot td[data-t="status"] { font-size:.6rem; text-align:center; }
 .stc { width:34px; text-align:center; }
@@ -633,6 +636,7 @@ function refreshRow(tr) {
 function refreshTotals() {
   const T = {}; KEYS.forEach(k => T[k] = 0);
   document.querySelectorAll('#cmBody tr').forEach(tr => { const o = rowVals(tr); KEYS.forEach(k => T[k] += o[k]); });
+  T.gross += setting('s_adj');                 // TOTAL gross sales = SUM(days) + add'l sales
   const c = calc(T);
   const set = (k, t) => { const td = document.querySelector(`[data-t="${k}"]`); if (td) td.textContent = t; };
   KEYS.forEach(k => set(k, money(T[k])));
@@ -644,7 +648,7 @@ function refreshTotals() {
   document.getElementById('c_cogs_box').className = 'cm-card ' + (c.gross ? (over ? 'bad' : 'ok') : '');
   txt('c_cogsSt', c.status);
   // Total COGS % Average Summary:  TOTAL COGS = BEG + ACCU − END ;  COGS% = TOTAL COGS / ACCU SALES
-  const accuSales = c.gross + setting('s_adj');
+  const accuSales = c.gross;
   document.getElementById('a_sales').value = money(accuSales);
   document.getElementById('a_cogs').value  = money(c.cogs);
   const total = setting('s_beg') + c.cogs - setting('s_end');
@@ -693,6 +697,7 @@ document.querySelectorAll('#cmBody tr').forEach(refreshRow);
 let setTimer = null;
 document.querySelectorAll('.cm-set .ci:not([readonly])').forEach(el => {
   el.addEventListener('focus', () => el.select());
+  if (el.id === 's_adj') el.addEventListener('input', () => { const t = document.getElementById('t_adj'); if (t) t.value = el.value; });
   if (el.id !== 's_max') el.addEventListener('blur', () => { const n = setting(el.id); el.value = n ? money(n) : ''; });
   el.addEventListener('input', () => { if (el.id !== 's_max') liveComma(el); refreshTotals(); document.querySelectorAll('#cmBody tr').forEach(refreshRow);
     clearTimeout(setTimer); setTimer = setTimeout(saveSettings, 700); });
@@ -703,6 +708,16 @@ async function saveSettings() {
   try { await fetch('h_cogs_monitoring.php', {method:'POST', body:fd}); } catch (e) {}
 }
 refreshTotals();
+
+// Add'l sales typed under the GROSS SALES total (number or =formula) → same value as the summary's ADD'L SALES
+(function () {
+  const t = document.getElementById('t_adj'), s = document.getElementById('s_adj'); if (!t || !s) return;
+  const push = () => { s.dispatchEvent(new Event('input')); };   // refreshes totals + autosaves the month settings
+  t.addEventListener('focus', () => t.select());
+  t.addEventListener('input', () => { liveComma(t); if (t.value.trim().startsWith('=')) return; s.value = t.value; push(); });
+  t.addEventListener('blur', () => { const p = parseCell(t); t.value = p.v ? money(p.v) : ''; s.value = t.value; push(); });
+  t.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); t.blur(); } });
+})();
 
 // ── Import from Excel ──
 (function () {
