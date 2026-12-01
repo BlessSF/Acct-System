@@ -115,7 +115,9 @@ function xlsxReadSheet(ZipArchive $zip, string $file, int $maxCol = 26, int $max
             elseif (isset($c->v) && (string)$c->v !== '') { $v = (float)$c->v; }
             $fill = !empty($colored[(int)$c['s']]);
             if ($v === null && !$fill) continue;
-            $rows[$r][$col] = ['v' => $v, 'fill' => $fill];
+            $cell = ['v' => $v, 'fill' => $fill];
+            if (isset($c->f) && trim((string)$c->f) !== '') $cell['f'] = trim((string)$c->f);   // formula text (without the leading =)
+            $rows[$r][$col] = $cell;
         }
     }
     return $rows;
