@@ -264,7 +264,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
                   - $vals['unpaid_med_credit']
                   - $vals['grab_sales']
                   - $vals['gcash']
-                  - $vals['gift_card']
+                  + $vals['gift_card']      // Excel: =C7-D13-C14-C15-C16+C17-C20-C21-C22-C19  (Gift Card is ADDED)
                   - $vals['bank_transfer_cheque']
                   - $vals['pcf_expenses']
                   - $vals['other_expenses']
@@ -886,11 +886,11 @@ body.page-h_sales_report.sr2 .extra-table .di-inp.txt { text-align:left; font-fa
   // live group subtotals + Short/Over colour (reads the figures the page already calculates)
   function num(id) { var e = document.getElementById(id); if (!e) return 0; var v = parseFloat(String(e.value != null && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
   function fmt(n) { return '₱' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-  var LESS = ['maya_swipe','unpaid_med_credit','paid_med_card','advance_paid_appigo','grab_sales','gcash','gift_card','discount','bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips','pcf_expenses','other_expenses'];
+  var LESS = ['maya_swipe','unpaid_med_credit','paid_med_card','advance_paid_appigo','grab_sales','gcash','discount','bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips','pcf_expenses','other_expenses'];
   function tick() {
     var a = document.getElementById('sr2-sum-gross'); if (a) a.textContent = 'Gross ' + fmt(num('gross_sales'));
     var b = document.getElementById('sr2-sum-swipe'); if (b) b.textContent = fmt(num('total_swipe'));
-    var c = document.getElementById('sr2-sum-less');  if (c) c.textContent = '− ' + fmt(LESS.reduce(function (s, id) { return s + num(id); }, 0));
+    var c = document.getElementById('sr2-sum-less');  if (c) c.textContent = '− ' + fmt((LESS.reduce(function (s, id) { return s + num(id); }, 0) - num('gift_card')));
     var r = document.querySelector('.sr-row.short');
     if (r) { var so = num('short_over'); r.setAttribute('data-state', Math.abs(so) < 0.005 ? 'ok' : (so < 0 ? 'short' : 'over')); }
   }
@@ -1339,7 +1339,7 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
 <div class="sr2-hero">
   <div class="sr-row net">
     <div class="sr-label">Net Sales</div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_sales" value="<?= $fmt($grossSalesCalc - $v('maya_swipe') - $unpaidMedCalc - $grabCalc - $gcashCalc - $giftCardCalc - $bankTransferCalc - $pcfCalc - $v('other_expenses') - $discountCalc) ?>" readonly tabindex="-1"></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_sales" value="<?= $fmt($grossSalesCalc - $v('maya_swipe') - $unpaidMedCalc - $grabCalc - $gcashCalc + $giftCardCalc - $bankTransferCalc - $pcfCalc - $v('other_expenses') - $discountCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row coh">
     <div class="sr-label">COH (Cash on Hand) <span style="font-size:.65rem;opacity:.7">(manual — actual cash counted)</span></div>
@@ -1622,7 +1622,7 @@ function recalc() {
                  - gv('unpaid_med_credit')
                  - gv('grab_sales')
                  - gv('gcash')
-                 - gv('gift_card')
+                 + gv('gift_card')      // Excel: =C7-D13-C14-C15-C16+C17-C20-C21-C22-C19  (Gift Card is ADDED)
                  - gv('bank_transfer_cheque')
                  - gv('pcf_expenses')
                  - gv('other_expenses')
