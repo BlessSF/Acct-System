@@ -270,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['ajax_action'] ?? '
         if ($applySet) {
             $cur = $pdo->prepare("SELECT * FROM h_cogs_mon_set WHERE ym=?"); $cur->execute([$tYm]);
             $cur = $cur->fetch(PDO::FETCH_ASSOC) ?: ['cogs_max_pct' => 30.5, 'beg_cogs' => 0, 'end_cogs' => 0, 'sales_adj' => 0];
-            $setOut = ['cogs_max_pct' => $p['limit'] ?? (float)$cur['cogs_max_pct'], 'beg_cogs' => $p['beg'] ?? (float)$cur['beg_cogs'], 'end_cogs' => $p['end'] ?? (float)$cur['end_cogs'], 'sales_adj' => $p['adj'] ?? (float)$cur['sales_adj']];
+            $setOut = ['cogs_max_pct' => $p['limit'] ?? (float)$cur['cogs_max_pct'], 'beg_cogs' => (float)$cur['beg_cogs'],  /* BEG COGS is typed in by hand — the import never changes it */ 'end_cogs' => $p['end'] ?? (float)$cur['end_cogs'], 'sales_adj' => $p['adj'] ?? (float)$cur['sales_adj']];
             $pdo->prepare("INSERT INTO h_cogs_mon_set (ym,cogs_max_pct,beg_cogs,end_cogs,sales_adj) VALUES (?,?,?,?,?)
                 ON DUPLICATE KEY UPDATE cogs_max_pct=VALUES(cogs_max_pct),beg_cogs=VALUES(beg_cogs),end_cogs=VALUES(end_cogs),sales_adj=VALUES(sales_adj)")
                 ->execute([$tYm, round($setOut['cogs_max_pct'], 2), round($setOut['beg_cogs'], 2), round($setOut['end_cogs'], 2), round($setOut['sales_adj'], 2)]);
@@ -384,7 +384,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
         </label>
       </div>
       <label class="im-chk"><input type="checkbox" id="imOver" checked> Overwrite days that already have data</label>
-      <label class="im-chk"><input type="checkbox" id="imSet" checked> Also import COGS limit %, BEG COGS &amp; END COGS from the tab</label>
+      <label class="im-chk"><input type="checkbox" id="imSet" checked> Also import COGS limit %, END COGS &amp; add'l sales from the tab (BEG COGS is always typed in by you)</label>
     </div>
     <div class="im-f">
       <button type="button" class="btn" id="imCancel">Cancel</button>
@@ -494,7 +494,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
   <table class="sm-tbl">
     <tr><td class="l">ACCU SALES</td><td class="v"><input class="ci" id="a_sales" readonly value="<?=$fmt($accuSales)?>"></td><td class="n">(gross sales TOTAL, incl. add'l sales)</td></tr>
     <tr><td class="l sub">ADD'L SALES</td><td class="v"><input class="ci" id="s_adj" inputmode="decimal" value="<?=$n2($set['sales_adj'] ?? 0)?>"></td><td class="n">(optional — extra sales not in the daily rows)</td></tr>
-    <tr><td class="l">BEG COGS</td><td class="v"><input class="ci" id="s_beg" inputmode="decimal" value="<?=$n2($set['beg_cogs'])?>"></td><td class="n"></td></tr>
+    <tr><td class="l">BEG COGS</td><td class="v"><input class="ci" id="s_beg" inputmode="decimal" placeholder="0.00" value="<?=$n2($set['beg_cogs'])?>"></td><td class="n red">(Input this — type the beginning COGS)</td></tr>
     <tr><td class="l">ACCU COGS</td><td class="v"><input class="ci" id="a_cogs" readonly value="<?=$fmt($accuCogs)?>"></td><td class="n">(total COGS of the month)</td></tr>
     <tr><td class="l">END COGS</td><td class="v"><input class="ci" id="s_end" inputmode="decimal" value="<?=$n2($set['end_cogs'])?>"></td><td class="n red">(Month end amount)</td></tr>
     <tr class="gry"><td class="l">TOTAL COGS</td><td class="v"><span id="t_total"><?=$fmt($totalCogsSum)?></span></td><td class="n red">(Don't input this cell)</td></tr>
