@@ -284,6 +284,223 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_month_counts']))
     exit;
 }
 
+// ══════════════════════════════════════════════════════════════
+//  IMPORT FROM EXCEL  (reads the .xlsx directly — no library needed)
+//  Reads the saved values of the sheet (what Excel shows), finds the item lists by their
+//  "UNIT" header (left list A–E, right list G–K), and re-computes Total = Supplier Cost × End.Inv.Num.
+// ══════════════════════════════════════════════════════════════
+function impColIdx(string $ref): int { $n = 0; foreach (str_split(preg_replace('/[^A-Z]/', '', strtoupper($ref))) as $ch) $n = $n * 26 + (ord($ch) - 64); return $n; }
+function impSheets(ZipArchive $z): array {
+    $wb = $z->getFromName('xl/workbook.xml'); $rl = $z->getFromName('xl/_rels/workbook.xml.rels');
+    if ($wb === false || $rl === false) return [];
+    $rels = [];
+    foreach (simplexml_load_string($rl)->Relationship as $r) $rels[(string)$r['Id']] = (string)$r['Target'];
+    $out = [];
+    $x = simplexml_load_string($wb);
+    foreach ($x->sheets->sheet as $sh) {
+        $rid = (string)$sh->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+        $t = $rels[$rid] ?? ''; if ($t === '') continue;
+        $t = ltrim($t, '/'); if (strpos($t, 'xl/') !== 0) $t = 'xl/' . $t;
+        $out[] = ['name' => (string)$sh['name'], 'file' => $t];
+    }
+    return $out;
+}
+function impShared(ZipArchive $z): array {
+    $raw = $z->getFromName('xl/sharedStrings.xml'); if ($raw === false) return [];
+    $out = [];
+    foreach (simplexml_load_string($raw)->si as $si) {
+        if (isset($si->t)) { $out[] = (string)$si->t; continue; }
+        $t = ''; foreach ($si->r as $r) $t .= (string)$r->t; $out[] = $t;
+    }
+    return $out;
+}
+function impGrid(ZipArchive $z, string $file, array $shared): array {
+    $raw = $z->getFromName($file); if ($raw === false) return [];
+    $x = simplexml_load_string($raw); $g = [];
+    if (!isset($x->sheetData)) return [];
+    foreach ($x->sheetData->row as $row) {
+        $rn = (int)$row['r']; if ($rn > 6000) break;
+        foreach ($row->c as $c) {
+            $ci = impColIdx((string)$c['r']); if ($ci > 30) continue;
+            $t = (string)$c['t']; $v = null;
+            if ($t === 'inlineStr') { $v = (string)$c->is->t; }
+            elseif (isset($c->v)) {
+                $raw = (string)$c->v;
+                if ($t === 's') $v = $shared[(int)$raw] ?? '';
+                elseif ($t === 'str' || $t === 'e') $v = ($t === 'e') ? null : $raw;
+                elseif ($t === 'b') $v = (float)$raw;
+                else $v = is_numeric($raw) ? (float)$raw : $raw;
+            }
+            if ($v !== null && $v !== '') $g[$rn][$ci] = $v;
+        }
+    }
+    return $g;
+}
+function impNum($v): ?float {
+    if ($v === null || $v === '') return null;
+    if (is_int($v) || is_float($v)) return (float)$v;
+    $t = str_replace([',', ' '], '', (string)$v);
+    return is_numeric($t) ? (float)$t : null;
+}
+function impUnit($u): string {
+    if ($u === null) return 'PCS';
+    $u = strtoupper(trim((string)$u)); $u = trim($u, " '\"");
+    if ($u === '' || preg_match('/^-?\d+(\.\d+)?$/', $u)) return 'PCS';
+    $map = ['BOT'=>'BOTTLE','BOTS'=>'BOTTLE','BOTTLES'=>'BOTTLE','KILOS'=>'KILO','KL'=>'KILO','PACK'=>'PACKS','PCK'=>'PACKS','PC'=>'PCS',
+            'GALON'=>'GAL','GALLON'=>'GAL','LTR'=>'LITER','LITERS'=>'LITER','GRMAS'=>'GRAMS','GRMS'=>'GRAMS','GRAM'=>'GRAMS','BAR'=>'BARS',
+            'ROLLS'=>'ROLL','1ROLL'=>'ROLL','SACKS'=>'SACK','SERVE'=>'SERVING','BNDL'=>'BUNDLE','BUNDLES'=>'BUNDLE','CANS'=>'CAN','BOXES'=>'BOX','1DOZEN'=>'DOZEN'];
+    return substr($map[$u] ?? $u, 0, 20);
+}
+// Reads one sheet → ['items'=>[...], 'excelTotal'=>float, 'sections'=>[name=>count]]
+function impParse(array $grid, string $defaultSection): array {
+    // panels = every cell "UNIT" in the first rows
+    $panels = [];
+    for ($r = 1; $r <= 12; $r++) foreach (($grid[$r] ?? []) as $ci => $v)
+        if (is_string($v) && strtoupper(trim($v)) === 'UNIT' && $ci >= 2) $panels[] = ['row' => $r, 'unit' => $ci];
+    if (!$panels) $panels = [['row' => 2, 'unit' => 2]];
+    usort($panels, fn($a, $b) => $a['unit'] <=> $b['unit']);
+    $maxRow = $grid ? max(array_keys($grid)) : 0;
+    $items = []; $excelTotal = 0.0; $sections = [];
+    foreach ($panels as $p) {
+        $cd = $p['unit'] - 1; $cu = $p['unit']; $cc = $p['unit'] + 1; $cq = $p['unit'] + 2; $ct = $p['unit'] + 3;
+        $section = $defaultSection; $first = true;
+        for ($r = $p['row'] + 1; $r <= $maxRow; $r++) {
+            $row = $grid[$r] ?? [];
+            $desc = $row[$cd] ?? null; $unit = $row[$cu] ?? null; $cost = $row[$cc] ?? null; $qty = $row[$cq] ?? null; $tot = $row[$ct] ?? null;
+            $dU = is_string($desc) ? strtoupper(trim($desc)) : '';
+            if ((is_string($qty) && stripos(trim($qty), 'TOTAL') === 0) || (is_string($desc) && preg_match('/^(TOTAL|OVERALL|GRAND)/', $dU))) {
+                $excelTotal += (float)(impNum($tot) ?? impNum($cost) ?? 0);
+                break;
+            }
+            if (!is_string($desc) || trim($desc) === '') continue;
+            $desc = trim(preg_replace('/\s+/', ' ', $desc));
+            // first line of a list with nothing else on it = the list's section title (e.g. FRUITS&VEGETABLES)
+            if ($first && $unit === null && $cost === null && $qty === null && $tot === null) {
+                $section = strtoupper(substr($desc, 0, 100)); $first = false; continue;
+            }
+            $first = false;
+            $c = impNum($cost); $q = impNum($qty); $t = impNum($tot);
+            if ($q !== null) { $c = $c ?? 0.0; $t = round($c * $q, 2); }
+            elseif ($t !== null && $t > 0) {
+                if ($c !== null && $c > 0) $q = round($t / $c, 4); else { $c = $t; $q = 1.0; }
+                $t = round($t, 2);
+            } else { $c = $c ?? 0.0; $q = 0.0; $t = 0.0; }
+            $items[] = ['section' => $section, 'desc' => substr($desc, 0, 200), 'unit' => impUnit($unit),
+                        'cost' => round($c, 2), 'qty' => round($q, 4), 'total' => $t];
+            $sections[$section] = ($sections[$section] ?? 0) + 1;
+        }
+    }
+    return ['items' => $items, 'excelTotal' => $excelTotal, 'sections' => $sections];
+}
+function impGuessParts(string $name): ?array {
+    $months = ['JAN'=>1,'FEB'=>2,'MAR'=>3,'APR'=>4,'MAY'=>5,'JUN'=>6,'JUL'=>7,'AUG'=>8,'SEP'=>9,'OCT'=>10,'NOV'=>11,'DEC'=>12];
+    $u = strtoupper($name); $m = 0;
+    foreach ($months as $k => $n) { if (strpos($u, $k) !== false) { $m = $n; break; } }
+    if (!$m) return null;
+    $year = null;
+    if (preg_match('/(20\d\d)/', $u, $y)) $year = (int)$y[1];
+    elseif (preg_match('/2K(\d\d)/', $u, $y)) $year = 2000 + (int)$y[1];
+    $rest = preg_replace('/(20\d\d)|2K\d\d/', '', $u);
+    $day = (preg_match('/(\d{1,2})/', $rest, $d) && (int)$d[1] >= 1 && (int)$d[1] <= 31) ? (int)$d[1] : null;
+    return ['m' => $m, 'd' => $day, 'y' => $year];
+}
+// The workbook lists the newest sheet first. A sheet name without a year (e.g. "OCTOBER 30") takes the year of the
+// sheet before it, going back one year when the month goes up (… JAN 2025, DECEMBER 28 → 2024).
+function impGuessDates(array $names, int $defYear): array {
+    $out = []; $lastY = $defYear; $lastM = 12; $first = true;
+    foreach ($names as $name) {
+        $g = impGuessParts($name);
+        if (!$g) { $out[] = ['date' => '', 'explicit' => false]; continue; }
+        $explicit = $g['y'] !== null;
+        if ($explicit) $y = $g['y'];
+        else { $y = $lastY; if (!$first && $g['m'] > $lastM) $y = $lastY - 1; }
+        $lastY = $y; $lastM = $g['m']; $first = false;
+        $dim = (int)date('t', mktime(0, 0, 0, $g['m'], 1, $y));
+        $d = ($g['d'] !== null && $g['d'] <= $dim) ? $g['d'] : $dim;
+        $out[] = ['date' => sprintf('%04d-%02d-%02d', $y, $g['m'], $d), 'explicit' => $explicit];
+    }
+    return $out;
+}
+function impOpenUpload(?string &$err): ?ZipArchive {
+    if (!class_exists('ZipArchive')) { $err = 'This server cannot read .xlsx files (the PHP "zip" extension is off). Ask Hostinger to enable it.'; return null; }
+    $f = $_FILES['xlsx'] ?? null;
+    if (!$f || $f['error'] !== UPLOAD_ERR_OK) { $err = 'The file did not upload (' . ($f['error'] ?? 'none') . '). Pick the .xlsx file again.'; return null; }
+    if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'xlsx') { $err = 'Please choose an Excel .xlsx file.'; return null; }
+    $z = new ZipArchive();
+    if ($z->open($f['tmp_name']) !== true) { $err = 'That file could not be opened as an Excel workbook.'; return null; }
+    return $z;
+}
+
+// ── AJAX: list the sheets of the uploaded workbook ──────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_import_inspect'])) {
+    header('Content-Type: application/json');
+    try {
+        @set_time_limit(120); @ini_set('memory_limit', '512M');
+        $err = null; $z = impOpenUpload($err);
+        if (!$z) { echo json_encode(['ok' => false, 'msg' => $err]); exit; }
+        $sheets = [];
+        $shs = impSheets($z); $guess = impGuessDates(array_column($shs, 'name'), $fYear);
+        foreach ($shs as $i => $sh) $sheets[] = ['name' => $sh['name'], 'date' => $guess[$i]['date'], 'explicit' => $guess[$i]['explicit']];
+        $z->close();
+        echo json_encode(['ok' => true, 'sheets' => $sheets]);
+    } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => 'Could not read the file: ' . $e->getMessage()]); }
+    exit;
+}
+
+// ── AJAX: preview (dry=1) or import one sheet into one date ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_import_run'])) {
+    header('Content-Type: application/json');
+    try {
+        @set_time_limit(180); @ini_set('memory_limit', '512M');
+        $err = null; $z = impOpenUpload($err);
+        if (!$z) { echo json_encode(['ok' => false, 'msg' => $err]); exit; }
+        $sheetName = (string)($_POST['sheet'] ?? '');
+        $date      = trim($_POST['inv_date'] ?? '');
+        $mode      = (($_POST['mode'] ?? 'replace') === 'append') ? 'append' : 'replace';
+        $dry       = !empty($_POST['dry']);
+        $defSec    = strtoupper(trim($_POST['section'] ?? '')); if ($defSec === '') $defSec = 'INVENTORY';
+        $defSec    = substr($defSec, 0, 100);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) { echo json_encode(['ok' => false, 'msg' => 'Pick the date to import into.']); exit; }
+        $file = null;
+        foreach (impSheets($z) as $sh) if ($sh['name'] === $sheetName) { $file = $sh['file']; break; }
+        if (!$file) { echo json_encode(['ok' => false, 'msg' => 'Sheet not found in the file.']); exit; }
+        $parsed = impParse(impGrid($z, $file, impShared($z)), $defSec);
+        $z->close();
+        $items = $parsed['items'];
+        $ourTotal = 0.0; foreach ($items as $it) $ourTotal += $it['total'];
+        $exQ = $pdo->prepare("SELECT COUNT(*) FROM h_month_end_inv WHERE store_name='H' AND inv_date=?"); $exQ->execute([$date]);
+        $existing = (int)$exQ->fetchColumn();
+        $info = ['ok' => true, 'items' => count($items), 'total' => round($ourTotal, 2), 'excelTotal' => round($parsed['excelTotal'], 2),
+                 'sections' => $parsed['sections'], 'existing' => $existing, 'withQty' => count(array_filter($items, fn($i) => $i['qty'] > 0))];
+        if (!$items) { echo json_encode(['ok' => false, 'msg' => 'No items found on that sheet (looking for a list with a UNIT column header).']); exit; }
+        if ($dry) { echo json_encode($info); exit; }
+
+        $yr = (int)date('Y', strtotime($date)); $mo = (int)date('n', strtotime($date));
+        $pdo->beginTransaction();
+        if ($mode === 'replace' && $existing > 0) $pdo->prepare("DELETE FROM h_month_end_inv WHERE store_name='H' AND inv_date=?")->execute([$date]);
+        $known = $pdo->query("SELECT name FROM h_categories WHERE store_name='H'")->fetchAll(PDO::FETCH_COLUMN);
+        $maxOrd = (int)$pdo->query("SELECT COALESCE(MAX(sort_order),-1) FROM h_categories WHERE store_name='H'")->fetchColumn();
+        $insCat = $pdo->prepare("INSERT IGNORE INTO h_categories (store_name,name,sort_order) VALUES ('H',?,?)");
+        $created = [];
+        foreach (array_keys($parsed['sections']) as $sec) if (!in_array($sec, $known, true)) { $insCat->execute([$sec, ++$maxOrd]); $created[] = $sec; }
+        $ordQ = $pdo->prepare("SELECT COALESCE(MAX(sort_order),-1) FROM h_month_end_inv WHERE store_name='H' AND inv_date=? AND category=?");
+        $next = [];
+        $ins = $pdo->prepare("INSERT INTO h_month_end_inv (inv_date,inv_year,inv_month,store_name,category,sort_order,item_desc,unit,supplier_cost,end_inv_num,total_amount,saved_by) VALUES (?,?,?,'H',?,?,?,?,?,?,?,?)");
+        foreach ($items as $it) {
+            $sec = $it['section'];
+            if (!isset($next[$sec])) { $ordQ->execute([$date, $sec]); $next[$sec] = (int)$ordQ->fetchColumn() + 1; }
+            $ins->execute([$date, $yr, $mo, $sec, $next[$sec]++, $it['desc'], $it['unit'], $it['cost'], $it['qty'], $it['total'], $user['name']]);
+        }
+        $pdo->commit();
+        $info['created'] = $created; $info['date'] = $date;
+        echo json_encode($info);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        echo json_encode(['ok' => false, 'msg' => 'Import failed: ' . $e->getMessage()]);
+    }
+    exit;
+}
+
 // ── Excel (.xlsx) Export ─────────────────────────────────────
 // Styled export (branch-colored title/header, bordered totals) —
 // replaces the old plain-text CSV export.
@@ -773,6 +990,7 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
             <?= empty($allRows) ? 'disabled title="No items on this date yet to duplicate"' : '' ?>>
       📋 Duplicate to Other Days
     </button>
+    <button type="button" class="btn btn-ghost" onclick="openImportModal()">⬆ Import Excel</button>
     <button type="button" class="btn btn-primary" onclick="addSection()">+ Add Section</button>
   </form>
 
@@ -988,6 +1206,51 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
     <div class="modal-footer">
       <button class="modal-btn modal-btn-cancel" onclick="closeModal('duplicateModal')">Cancel</button>
       <button class="modal-btn modal-btn-primary" id="dupConfirmBtn" onclick="confirmDuplicate()">Duplicate</button>
+    </div>
+  </div>
+</div>
+
+<style>
+/* H Month End Inventory — Import from Excel modal */
+#importModal .imp-field { margin-top: 12px; }
+#importModal .imp-field > label { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--subtext); margin-bottom: 4px; }
+#importModal .imp-file { width: 100%; font-family: var(--font-m); font-size: .74rem; }
+#importModal .imp-hint { display: block; font-size: .64rem; color: var(--subtext); margin-top: 4px; line-height: 1.4; }
+.imp-hidden { display: none !important; }
+#importModal .imp-preview { margin-top: 14px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: .74rem; line-height: 1.6; color: #14532d; }
+#importModal .imp-warn { color: #b45309; font-weight: 700; }
+#importModal .modal-input { width: 100%; }
+#importModal .dup-select { width: 100%; }
+</style>
+
+<!-- Import-from-Excel Modal -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal-box wide">
+    <div class="modal-header">⬆ Import from Excel</div>
+    <div class="modal-body">
+      Choose your inventory workbook (.xlsx). Pick the sheet and the date it belongs to — every item (description, unit, cost, end. inv. num) is brought in and the totals are computed for you.
+      <div class="imp-field"><label>Excel file</label><input type="file" id="impFile" accept=".xlsx" class="imp-file"></div>
+      <div id="impStep2" class="imp-hidden">
+        <div class="imp-field"><label>Sheet</label><select id="impSheet" class="dup-select" onchange="impSheetChanged()"></select></div>
+        <div class="imp-field"><label>Import into date</label><input type="date" id="impDate" class="modal-input" onchange="impPreview()"></div>
+        <div class="imp-field"><label>Section for the main list</label>
+          <select id="impSection" class="dup-select" onchange="impSectionChanged()">
+            <option value="__new__" selected>➕ New section…</option>
+            <?php foreach ($CATEGORIES as $c): ?><option value="<?= htmlspecialchars($c) ?>"><?= htmlspecialchars($c) ?></option><?php endforeach; ?>
+          </select>
+          <input type="text" id="impSectionNew" class="modal-input" placeholder="NEW SECTION NAME" maxlength="100" value="INVENTORY" oninput="impPreview()">
+          <span class="imp-hint">A list with its own title in the sheet (e.g. FRUITS&amp;VEGETABLES) goes to a section of that name, created if missing.</span>
+        </div>
+        <div class="imp-field"><label>If that date already has items</label>
+          <select id="impMode" class="dup-select"><option value="replace">Replace them with the Excel items</option><option value="append">Add the Excel items on top</option></select>
+        </div>
+        <div id="impPreview" class="imp-preview"></div>
+      </div>
+      <div class="modal-error" id="impError"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="modal-btn modal-btn-cancel" onclick="closeModal('importModal')">Cancel</button>
+      <button class="modal-btn modal-btn-primary" id="impGo" onclick="impRun()" disabled>Import</button>
     </div>
   </div>
 </div>
@@ -1545,6 +1808,104 @@ async function confirmDuplicate() {
     alert('Network error while duplicating.');
     btn.disabled = false; btn.textContent = origLabel;
   }
+}
+
+// ── Import from Excel ─────────────────────────────────────
+let impSheets = [];
+function impMsg(t) { const e = document.getElementById('impError'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
+function openImportModal() {
+  document.getElementById('impFile').value = '';
+  document.getElementById('impStep2').classList.add('imp-hidden');
+  document.getElementById('impGo').disabled = true;
+  impMsg('');
+  openModal('importModal');
+}
+function impForm(extra) {
+  const f = document.getElementById('impFile').files[0];
+  const fd = new FormData();
+  fd.append('xlsx', f);
+  for (const k in extra) fd.append(k, extra[k]);
+  return fd;
+}
+document.getElementById('impFile').addEventListener('change', async function () {
+  impMsg(''); document.getElementById('impGo').disabled = true;
+  document.getElementById('impStep2').classList.add('imp-hidden');
+  if (!this.files[0]) return;
+  impMsg('Reading the workbook…');
+  try {
+    const res = await fetch('h_month_end_inv.php', {method: 'POST', body: impForm({ajax_import_inspect: '1'})});
+    const json = await res.json();
+    if (!json.ok) { impMsg(json.msg || 'Could not read the file.'); return; }
+    impSheets = json.sheets;
+    const sel = document.getElementById('impSheet'); sel.innerHTML = '';
+    let pick = 0, best = -1;
+    impSheets.forEach((s, i) => {
+      sel.appendChild(new Option(s.name + (s.date ? '  →  ' + s.date : ''), s.name));
+      // prefer a sheet whose name carries the year (e.g. "OCTOBER 31 2026"); the first sheet of the workbook is the newest
+      let score = 0;
+      if (s.explicit && s.date === INV_DATE) score = 3; else if (s.explicit && s.date.slice(0, 7) === INV_DATE.slice(0, 7)) score = 2;
+      if (score > best) { best = score; pick = i; }
+    });
+    sel.selectedIndex = pick;
+    impMsg('');
+    document.getElementById('impStep2').classList.remove('imp-hidden');
+    impSheetChanged();
+  } catch (e) { impMsg('Could not upload the file. Check your connection and the file size.'); }
+});
+function impSheetChanged() {
+  const name = document.getElementById('impSheet').value;
+  const s = impSheets.find(x => x.name === name);
+  document.getElementById('impDate').value = (s && s.date) ? s.date : INV_DATE;
+  impPreview();
+}
+function impSectionChanged() {
+  document.getElementById('impSectionNew').classList.toggle('imp-hidden', document.getElementById('impSection').value !== '__new__');
+  impPreview();
+}
+function impSectionName() {
+  const v = document.getElementById('impSection').value;
+  return v === '__new__' ? document.getElementById('impSectionNew').value.trim() : v;
+}
+const impMoney = n => Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+let impSeq = 0;
+async function impPreview() {
+  const box = document.getElementById('impPreview'), go = document.getElementById('impGo');
+  const date = document.getElementById('impDate').value;
+  go.disabled = true; impMsg('');
+  if (!date) { box.textContent = 'Pick a date.'; return; }
+  const my = ++impSeq;
+  box.textContent = 'Checking the sheet…';
+  try {
+    const res = await fetch('h_month_end_inv.php', {method: 'POST', body: impForm({
+      ajax_import_run: '1', dry: '1', sheet: document.getElementById('impSheet').value, inv_date: date,
+      section: impSectionName(), mode: document.getElementById('impMode').value})});
+    const j = await res.json();
+    if (my !== impSeq) return;
+    if (!j.ok) { box.textContent = ''; impMsg(j.msg || 'Could not read that sheet.'); return; }
+    const secs = Object.keys(j.sections).map(k => k + ' (' + j.sections[k] + ')').join(', ');
+    box.innerHTML = '<b>' + j.items + ' items</b> found (' + j.withQty + ' with a count) · computed total <b>' + impMoney(j.total) + '</b>'
+      + (j.excelTotal ? ' · Excel TOTAL ' + impMoney(j.excelTotal) : '') + '<br>Sections: ' + secs
+      + (j.existing ? '<br><span class="imp-warn">That date already has ' + j.existing + ' item(s).</span>' : '');
+    go.disabled = false;
+  } catch (e) { if (my === impSeq) { box.textContent = ''; impMsg('Could not read that sheet.'); } }
+}
+document.getElementById('impMode').addEventListener('change', impPreview);
+async function impRun() {
+  const go = document.getElementById('impGo'), date = document.getElementById('impDate').value;
+  const mode = document.getElementById('impMode').value;
+  const existing = /already has (\d+)/.exec(document.getElementById('impPreview').textContent);
+  if (existing && mode === 'replace' && !confirm('Replace the ' + existing[1] + ' item(s) already saved on ' + date + '?')) return;
+  go.disabled = true; go.textContent = 'Importing…'; impMsg('');
+  try {
+    const res = await fetch('h_month_end_inv.php', {method: 'POST', body: impForm({
+      ajax_import_run: '1', sheet: document.getElementById('impSheet').value, inv_date: date,
+      section: impSectionName(), mode: mode})});
+    const j = await res.json();
+    if (!j.ok) { impMsg(j.msg || 'Import failed.'); go.disabled = false; go.textContent = 'Import'; return; }
+    go.textContent = 'Imported ✓ ' + j.items;
+    const d = j.date.split('-');
+    setTimeout(() => { location.href = 'h_month_end_inv.php?year=' + d[0] + '&month=' + parseInt(d[1]) + '&day=' + parseInt(d[2]); }, 700);
+  } catch (e) { impMsg('Network error while importing.'); go.disabled = false; go.textContent = 'Import'; }
 }
 
 // Initial grand total refresh
