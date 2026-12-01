@@ -772,7 +772,7 @@ body[class*="_sales_report"] input[type=number]::-webkit-inner-spin-button{-webk
     if (isset($isPages[$branch])):
         $ip = $isPages[$branch];
     ?>
-    <?php if ($branch !== 'Stella'): /* Stella uses only "Income Stmt (Acct Titles)" below; the old page still exists */ ?>
+    <?php if (!in_array($branch, ['Stella', 'H'], true)): /* Stella & H use only "Income Stmt (Acct Titles)" below; the old pages still exist (just not in the menu) */ ?>
     <a href="<?= BASE_URL . '/' . ($ip['file']) ?>" class="nav-item <?= ($activePage===$ip['key'])?'active':'' ?>">
       <span class="ni">📑</span> Income Statement
     </a>
@@ -1096,7 +1096,7 @@ body[class*="_sales_report"] input[type=number]::-webkit-inner-spin-button{-webk
         'DemicLab-Jaro' => ['file'=>'demiclab_jaro/demiclab_jaro_income_statement.php', 'key'=>'demiclab_jaro_income_statement', 'label'=>'DemicLab-Jaro'],
     ];
     foreach ($isPages as $ip):
-        if ($ip['key'] === 'stella_income_statement') continue;   // Stella: only the Acct Titles one below ?>
+        if (in_array($ip['key'], ['stella_income_statement', 'h_income_statement'], true)) continue;   // Stella & H: only the Acct Titles one below ?>
     <a href="<?= BASE_URL . '/' . ($ip['file']) ?>" class="nav-item <?= ($activePage===$ip['key'])?'active':'' ?>">
       <span class="ni">📑</span> <?= projectName($ip['label']) ?> Income Stmt
     </a>
