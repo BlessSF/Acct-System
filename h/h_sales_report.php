@@ -227,7 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $vals['pcf_expenses']       = $secSums['expenses'] ?? 0;
         // Gift Card mirrors the Excel exactly: the summary's "Gift Card" row
         // is fed by the GC SPONSORSHIP detail table's total (not GC Sold).
-        $vals['gift_card']          = $secSums['gc_sponsorship'] ?? 0;
+        $vals['gift_card']          = $secSums['gc_sold'] ?? 0;   // Gift Card = GC SOLD box total
 
         // Bar Sales gets its own Summary row (matching the Excel's Bar Sales
         // row) — sums all of its amount columns (cash+card). Advance Deposit
@@ -243,11 +243,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $vals['total_swipe'] = $vals['deposit_swipe_card'] + $vals['late_payment_card'] + $vals['maya_swipe'];
 
         // Z READING GROSS (auto, mirrors Excel C8): DINE IN total + Marketing
-        // Pullout + Grab + Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+        // Pullout + Grab + Gift Card (GC Sold) + Bar Sales + Carwash Sales.
         // + Advance Payment (the ADVANCE PAYMENT box total).
         $vals['z_reading_gross'] = $dineInTotal + $vals['marketing_pull_out'] + $vals['grab_sales']
                                   + $vals['gift_card'] + $vals['bar_sales'] + $vals['carwash_sales']
-                                  + ($secSums['advance_payment'] ?? 0) + ($secSums['gc_sold'] ?? 0);
+                                  + ($secSums['advance_payment'] ?? 0);   // (GC Sold is already in via Gift Card)
 
         // GROSS SALES (mirrors Excel C6): Marketing Pullout is added inside
         // Z Reading Gross above and subtracted again here — it cancels out
@@ -511,7 +511,7 @@ $gcashCalc         = $diSum('palawan_pay');
 $grabCalc          = $secSum('grab');
 $marketingCalc     = $secSum('marketing_pullout');
 $pcfCalc           = $secSum('expenses');
-$giftCardCalc      = $secSum('gc_sponsorship'); // Excel's "Gift Card" row is fed by GC Sponsorship
+$giftCardCalc      = $secSum('gc_sold');        // "Gift Card" row is fed by the GC SOLD box
 
 // Fetch Advance Deposit / Bar Sales rows
 $extraStmt = $pdo->prepare("SELECT * FROM h_extra_sales_rows WHERE store_name='H' AND report_date=? ORDER BY section, sort_order ASC");
@@ -531,11 +531,10 @@ $barCalc = $extraSecTotal('bar_sales');
 
 // Z READING GROSS (auto, mirrors Excel C8): DINE IN total (Cash+Palawan
 // Pay+Card/Swipe/QR+Unpaid/Credit Amount) + Marketing Pullout + Grab +
-// Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+// Gift Card (GC Sold) + Bar Sales + Carwash Sales.
 $dineInTotalCalc = $cashCalc + $gcashCalc + $cardCalc + $unpaidMedCalc;
 $advancePayCalc    = $secSum('advance_payment');   // ADVANCE PAYMENT box total — also part of Z Reading Gross
-$gcSoldCalc        = $secSum('gc_sold');           // GC SOLD box total — also part of Z Reading Gross
-$zReadingGrossCalc = $dineInTotalCalc + $marketingCalc + $grabCalc + $giftCardCalc + $barCalc + $v('carwash_sales') + $advancePayCalc + $gcSoldCalc;
+$zReadingGrossCalc = $dineInTotalCalc + $marketingCalc + $grabCalc + $giftCardCalc + $barCalc + $v('carwash_sales') + $advancePayCalc;
 
 // GROSS SALES (mirrors Excel C6) — Marketing Pullout is added inside Z
 // Reading Gross above and subtracted again here, cancelling out exactly
@@ -1270,7 +1269,7 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="carwash_sales" value="<?= $v('carwash_sales') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row green">
-    <div class="sr-label">Z Reading Gross <span style="font-size:.65rem;opacity:.7">(auto: DINE IN + Marketing Pullout + Grab + GC Sponsorship + Bar Sales + Carwash Sales + Advance Payment + GC Sold)</span></div>
+    <div class="sr-label">Z Reading Gross <span style="font-size:.65rem;opacity:.7">(auto: DINE IN + Marketing Pullout + Grab + GC Sold (Gift Card) + Bar Sales + Carwash Sales + Advance Payment)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="z_reading_gross" value="<?= $fmt($zReadingGrossCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
@@ -1317,7 +1316,7 @@ $renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gcash" value="<?= $fmt($gcashCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from GC Sponsorship)</span></div>
+    <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from GC Sold)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftCardCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
@@ -1447,7 +1446,6 @@ const setVal = (id,v) => { const el=document.getElementById(id); if(el) el.value
 // (mirrors the Excel's K26 "DINE IN TOTAL" — Discount, Bank Transfer/Cheque
 // and Cancelled Transactions are tracked but excluded from this total).
 let DI_GRAND_TOTAL = 0;
-let GC_SOLD = <?= json_encode((float)$gcSoldCalc) ?>;   // GC SOLD box total (feeds Z Reading Gross)
 let ADV_PAY = <?= json_encode((float)$advancePayCalc) ?>;   // ADVANCE PAYMENT box total (feeds Z Reading Gross)
 
 // ── DINE IN helpers ────────────────────────────────────────
@@ -1526,9 +1524,8 @@ function subChanged(sec) {
   if (sec === 'marketing_pullout') { setVal('marketing_pull_out', fmt(tot)); recalc(); }
   if (sec === 'expenses')          { setVal('pcf_expenses', fmt(tot)); recalc(); }
   if (sec === 'late_payment')      { setVal('late_payment_card', fmt(tot)); recalc(); }
-  if (sec === 'gc_sponsorship')    { setVal('gift_card', fmt(tot)); recalc(); }
+  if (sec === 'gc_sold')           { setVal('gift_card', fmt(tot)); recalc(); }   // Gift Card = GC SOLD
   if (sec === 'advance_payment')   { ADV_PAY = tot; recalc(); }
-  if (sec === 'gc_sold')           { GC_SOLD = tot; recalc(); }
 }
 
 function addSubRow(sec) {
@@ -1605,9 +1602,9 @@ function recalc() {
   document.getElementById('total_swipe').value = fmt(totalSwipe);
 
   // Z READING GROSS (auto, mirrors Excel C8) = DINE IN total + Marketing
-  // Pullout + Grab + Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+  // Pullout + Grab + Gift Card (GC Sold) + Bar Sales + Carwash Sales.
   const zReadingGross = DI_GRAND_TOTAL + gv('marketing_pull_out') + gv('grab_sales')
-                       + gv('gift_card') + gv('bar_sales') + gv('carwash_sales') + ADV_PAY + GC_SOLD;
+                       + gv('gift_card') + gv('bar_sales') + gv('carwash_sales') + ADV_PAY;
   document.getElementById('z_reading_gross').value = fmt(zReadingGross);
 
   // GROSS SALES (mirrors Excel C6) — Marketing Pullout is added inside Z
