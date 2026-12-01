@@ -337,7 +337,7 @@ $pageTitle  = 'H COGS Monitoring';
 $activePage = 'h_cogs_monitoring';
 include '../layout.php';
 
-$n2  = fn($v) => ((float)$v == 0) ? '' : number_format((float)$v, 2, '.', '');
+$n2  = fn($v) => ((float)$v == 0) ? '' : number_format((float)$v, 2, '.', ',');   // 44,403.50 (commas shown; they are stripped again when saving)
 $fmt = fn($v) => number_format((float)$v, 2);
 $pct = fn($v) => number_format((float)$v, 2) . '%';
 $accuCogs = $tc['cogs'];
@@ -534,6 +534,7 @@ $G_NONCOGS = ['transpo'=>1,'staff_meal'=>1,'office'=>1,'dining'=>1,'misc'=>1];
 .cm-tbl thead th.calc-h { background:#1f6b3f; }
 .cm-tbl tbody td { padding:2px 3px; border:1px solid var(--border); text-align:right; }
 .cm-tbl tbody tr.wk td { background:rgba(47,133,90,.05); }
+.cm-tbl tbody tr.wk td.dcell { background:#eef5f1; }
 .cm-tbl td.dcell { text-align:left; padding:3px 8px; white-space:nowrap; position:sticky; left:0; background:var(--surface); z-index:1; }
 .cm-tbl td.dcell span { color:var(--subtext2); font-size:.6rem; margin-left:4px; }
 .cm-tbl td.calc { background:#f0fdf4; font-weight:700; padding:4px 8px; white-space:nowrap; color:#14532d; }
@@ -583,6 +584,21 @@ const YM = '<?=$ym?>';
 const KEYS = <?=json_encode(HC_KEYS)?>;
 const COGS = <?=json_encode(HC_COGS)?>;
 const money = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+// 1,000 / 44,403.50 — commas are added while typing (plain numbers only; "=4510+650" formulas are left alone)
+function liveComma(el) {
+  const v = el.value;
+  if (v.trim().startsWith('=') || !/^[\d,]*\.?\d*$/.test(v)) return;
+  const before = v.slice(0, el.selectionStart ?? v.length).replace(/,/g, '').length;
+  const raw = v.replace(/,/g, ''), dot = raw.indexOf('.');
+  const ip = (dot < 0 ? raw : raw.slice(0, dot)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const nv = dot < 0 ? ip : ip + raw.slice(dot);
+  if (nv === v) return;
+  el.value = nv;
+  let pos = 0, cnt = 0;
+  while (pos < nv.length && cnt < before) { if (nv[pos] !== ',') cnt++; pos++; }
+  try { el.setSelectionRange(pos, pos); } catch (e) {}
+}
 
 // Excel-style input:  "=4510+650+290"  or a plain number
 function parseCell(el) {
@@ -656,11 +672,11 @@ async function saveRow(tr) {
 document.querySelectorAll('#cmBody .ci').forEach(el => {
   const p = parseCell(el); el._v = p.v;
   el.addEventListener('focus', () => { if (el.dataset.f) el.value = el.dataset.f; el.select(); });
-  el.addEventListener('input', () => { const p = parseCell(el); el._v = p.v; refreshRow(el.closest('tr')); refreshTotals(); queueSave(el.closest('tr')); });
+  el.addEventListener('input', () => { liveComma(el); const p = parseCell(el); el._v = p.v; refreshRow(el.closest('tr')); refreshTotals(); queueSave(el.closest('tr')); });
   el.addEventListener('blur', () => {
     const p = parseCell(el); el._v = p.v;
     if (p.f) { el.dataset.f = p.f; el.title = p.f; } else { delete el.dataset.f; el.title = ''; }
-    el.value = p.v ? p.v.toFixed(2) : '';
+    el.value = p.v ? money(p.v) : '';
     refreshRow(el.closest('tr')); refreshTotals(); queueSave(el.closest('tr'));
   });
   el.addEventListener('keydown', e => {            // Enter / ↓ move down, ↑ moves up (like the sheet)
@@ -677,7 +693,8 @@ document.querySelectorAll('#cmBody tr').forEach(refreshRow);
 let setTimer = null;
 document.querySelectorAll('.cm-set .ci:not([readonly])').forEach(el => {
   el.addEventListener('focus', () => el.select());
-  el.addEventListener('input', () => { refreshTotals(); document.querySelectorAll('#cmBody tr').forEach(refreshRow);
+  if (el.id !== 's_max') el.addEventListener('blur', () => { const n = setting(el.id); el.value = n ? money(n) : ''; });
+  el.addEventListener('input', () => { if (el.id !== 's_max') liveComma(el); refreshTotals(); document.querySelectorAll('#cmBody tr').forEach(refreshRow);
     clearTimeout(setTimer); setTimer = setTimeout(saveSettings, 700); });
 });
 async function saveSettings() {
