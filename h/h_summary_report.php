@@ -847,10 +847,11 @@ function recalc(rid) {
   const sgEl = document.querySelector(`#${rid} [data-col="store_gross"]`);
   if (sgEl) sgEl.value = hasInput ? fmt2(storeGross) : '';
 
-  // TOTAL DEDUCTIONS = Sales of Day Swipe + Unpaid + Paid + Advance Payment +
+  // TOTAL DEDUCTIONS = Sales of Day Swipe + Palawan/GCash + Unpaid + Paid + Advance Payment +
   //   Grab + Bank Trans + GC Sponsor/Mktg + GC Sold + Discount +
-  //   Expenses + Other Expenses + Personal   [W = F+J+K+L+M+N+O+P+Q+T+U+S]
+  //   Expenses + Other Expenses + Personal   (same as the Excel: H+L+M+N+O+P+R+S+T+X+Z+AA+V)
   const td = gv(rid, 'sales_of_day_swipe')
+           + gv(rid, 'palawan_gcash')
            + gv(rid, 'unpaid')
            + gv(rid, 'paid')
            + gv(rid, 'advance_payment')
