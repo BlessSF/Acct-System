@@ -115,19 +115,26 @@ $selectedDate = date('Y-m-d', mktime(0,0,0,$fMonth,$fDay,$fYear));
 $lastDay      = $selectedDate; // used for saving
 $displayDate  = $months[$fMonth-1] . ' ' . str_pad($fDay,2,'0',STR_PAD_LEFT) . ', ' . $fYear;
 
-// The GRAND TOTAL here is COGS END. (and next month's BEG.) → after any change, refresh COGS
-// (runs after the JSON reply is sent; months done oldest first so each BEG. follows the END. before it).
+// The GRAND TOTAL here is COGS END. (and next month's BEG.) → after any change, refresh COGS.
+// meiSyncAll() runs the sync right away (months oldest first so each BEG. follows the END. before it).
+$__es = __DIR__ . '/../lib/expense_sync.php';
+if (is_file($__es)) require_once $__es;
+function meiSyncAll(PDO $pdo): void {
+    if (!function_exists('stellaCogsSyncEnd')) return;
+    try {
+        $ms = $pdo->query("SELECT DISTINCT inv_year y, inv_month m FROM stella_month_end_inv WHERE store_name='Stella' ORDER BY inv_year, inv_month")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($ms as $r) stellaCogsSyncEnd($pdo, (int)$r['y'], (int)$r['m']);
+    } catch (Throwable $e) {}
+}
+// What the page shows under the Grand Total: this month's END. and the next month's BEG.
+function meiChainInfo(PDO $pdo, int $y, int $m): array {
+    $end = function_exists('stellaMeiGrandTotal') ? stellaMeiGrandTotal($pdo, $y, $m) : null;
+    $ny = $y; $nm = $m + 1; if ($nm > 12) { $nm = 1; $ny++; }
+    return ['end' => $end, 'month' => $m, 'year' => $y, 'next_month' => $nm, 'next_year' => $ny];
+}
+// safety net for every changing request (delete, clear, duplicate …): sync once more when the request ends
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_intersect(array_keys($_POST), ['ajax_save','ajax_delete','ajax_delete_category','ajax_duplicate_day','ajax_import_run','ajax_clear_month'])) {
-    register_shutdown_function(function () use ($pdo) {
-        $f = __DIR__ . '/../lib/expense_sync.php';
-        if (!is_file($f)) return;
-        require_once $f;
-        if (!function_exists('stellaCogsSyncEnd')) return;
-        try {
-            $ms = $pdo->query("SELECT DISTINCT inv_year y, inv_month m FROM stella_month_end_inv WHERE store_name='Stella' ORDER BY inv_year, inv_month")->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($ms as $r) stellaCogsSyncEnd($pdo, (int)$r['y'], (int)$r['m']);
-        } catch (Throwable $e) {}
-    });
+    register_shutdown_function(function () use ($pdo) { meiSyncAll($pdo); });
 }
 
 // ── AJAX: Save row ────────────────────────────────────────
@@ -155,12 +162,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             // an existing item stays on its own date — only its content is updated
             $pdo->prepare("UPDATE stella_month_end_inv SET category=?, sort_order=?, item_desc=?, unit=?, supplier_cost=?, end_inv_num=?, total_amount=?, saved_by=? WHERE id=? AND store_name='Stella'")
                 ->execute([$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name'],$rowId]);
-            echo json_encode(['ok'=>true,'id'=>$rowId,'total'=>$total]);
+            $rq = $pdo->prepare("SELECT inv_year, inv_month FROM stella_month_end_inv WHERE id=?"); $rq->execute([$rowId]);
+            if ($rr = $rq->fetch(PDO::FETCH_ASSOC)) { $yr = (int)$rr['inv_year']; $mo = (int)$rr['inv_month']; }
+            meiSyncAll($pdo);
+            echo json_encode(['ok'=>true,'id'=>$rowId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         } else {
             $pdo->prepare("INSERT INTO stella_month_end_inv (inv_date,inv_year,inv_month,store_name,category,sort_order,item_desc,unit,supplier_cost,end_inv_num,total_amount,saved_by) VALUES (?,?,?,'Stella',?,?,?,?,?,?,?,?)")
                 ->execute([$lastDay,$yr,$mo,$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name']]);
             $newId = (int)$pdo->lastInsertId();
-            echo json_encode(['ok'=>true,'id'=>$newId,'total'=>$total]);
+            meiSyncAll($pdo);
+            echo json_encode(['ok'=>true,'id'=>$newId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         }
     } catch (Throwable $e) {
         echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
@@ -533,7 +544,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_import_run'])) {
             $ins->execute([$date, $yr, $mo, $sec, $next[$sec]++, $it['desc'], $it['unit'], $it['cost'], $it['qty'], $it['total'], $user['name']]);
         }
         $pdo->commit();
-        $info['created'] = $created; $info['date'] = $date;
+        meiSyncAll($pdo);
+        $info['created'] = $created; $info['date'] = $date; $info['chain'] = meiChainInfo($pdo, $yr, $mo);
         echo json_encode($info);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -804,6 +816,14 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
   <div class="inv-grand-label">🏷 Grand Total — All Categories</div>
   <div class="inv-grand-val" id="grand_total_display"><?= $grandTotal > 0 ? number_format($grandTotal,2) : '0.00' ?></div>
 </div>
+<?php $__ch = meiChainInfo($pdo, $fYear, $fMonth); ?>
+<div id="chainNote" style="margin:10px 0 0;padding:10px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-family:var(--font-m);font-size:.74rem">
+  <?php if ($__ch['end'] !== null): ?>
+    ✓ Month-end total <b><?= number_format($__ch['end'],2) ?></b> is saved as COGS <b>END.</b> of <?= $months[$fMonth-1] ?> and the <b>BEG.</b> of <?= $months[$__ch['next_month']-1] ?> <?= $__ch['next_year'] ?>.
+  <?php else: ?>
+    Add items — the month-end total saves automatically and becomes COGS END. of <?= $months[$fMonth-1] ?> and the BEG. of <?= $months[$__ch['next_month']-1] ?> <?= $__ch['next_year'] ?>.
+  <?php endif; ?>
+</div>
 
   </div></div>
 
@@ -971,12 +991,15 @@ async function autoSaveRow(row) {
   const id   = parseInt(row.dataset.id) || 0;
   const desc = row.querySelector('.desc-input').value.trim();
   if (id === 0) {
-    if (!desc) { pendingRows.delete(row); rowStatus(row, ''); return; }                 // nothing to save yet
-    if (row.querySelector('.desc-input').classList.contains('desc-duplicate')) {          // a new duplicate: use the Save button to confirm
-      pendingRows.delete(row); rowStatus(row, '⚠ not saved', 'var(--accent3)'); return;
+    if (!desc) {                                                                          // needs an item name before it can be saved
+      const hasNum = Array.from(row.querySelectorAll('.num-input')).some(i => gv(i) > 0);
+      pendingRows.delete(row);
+      if (hasNum) rowStatus(row, '⚠ add item name', 'var(--accent3)'); else rowStatus(row, '');
+      return;
     }
   }
   row._saving = true;
+  rowStatus(row, 'Saving…', 'var(--subtext)');
   const section = row.closest('.inv-section');
   await saveRow(row, section ? section.dataset.cat : '', parseInt(row.dataset.cat), true);
   row._saving = false;
@@ -988,6 +1011,12 @@ document.addEventListener('focusout', e => {
   if (row && pendingRows.has(row) && !row._saving) { clearTimeout(row._autoT); autoSaveRow(row); }
 });
 window.addEventListener('beforeunload', e => { if (pendingRows.size) { e.preventDefault(); e.returnValue = ''; } });
+
+const fmtMoney = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function showChain(ch) {
+  const el = document.getElementById('chainNote'); if (!el || !ch || ch.end === null || ch.end === undefined) return;
+  el.innerHTML = '✓ Month-end total <b>' + fmtMoney(ch.end) + '</b> is saved as COGS <b>END.</b> of ' + MONTH_NAMES[ch.month-1] + ' and the <b>BEG.</b> of ' + MONTH_NAMES[ch.next_month-1] + ' ' + ch.next_year + '.';
+}
 
 function refreshCatTotal(catIdx) {
   let sum = 0;
@@ -1189,7 +1218,8 @@ async function saveRow(btn, catName, catIdx, auto) {
       // Update total from server
       row.querySelector('.total-input').value = parseFloat(json.total).toFixed(2);
       refreshCatTotal(catIdx);
-      status.textContent = '✓';
+      if (json.chain) showChain(json.chain);
+      status.textContent = '✓ Saved';
       status.style.color = 'var(--accent)';
       status.style.display = 'block';
       setTimeout(() => { status.style.display = 'none'; }, 2500);
@@ -1547,6 +1577,7 @@ document.getElementById('impFile').addEventListener('change', async function () 
   document.getElementById('impStep2').classList.add('imp-hidden');
   if (!this.files[0]) return;
   impMsg('Reading the workbook…');
+  impAutoRun = false;
   try {
     const res = await fetch('stella_month_end_inv.php', {method: 'POST', body: impForm({ajax_import_inspect: '1'})});
     const json = await res.json();
@@ -1562,6 +1593,7 @@ document.getElementById('impFile').addEventListener('change', async function () 
       if (score > best) { best = score; pick = i; }
     });
     sel.selectedIndex = pick;
+    impAutoRun = (impSheets.length === 1 || best >= 2);   // only auto-import when the right sheet is clear
     impMsg('');
     document.getElementById('impStep2').classList.remove('imp-hidden');
     impSheetChanged();
@@ -1583,6 +1615,7 @@ function impSectionName() {
 }
 const impMoney = n => Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 let impSeq = 0;
+let impAutoRun = false;   // set when a file was just chosen, so the first successful preview imports it straight away
 async function impPreview() {
   const box = document.getElementById('impPreview'), go = document.getElementById('impGo');
   const date = document.getElementById('impDate').value;
@@ -1602,6 +1635,8 @@ async function impPreview() {
       + (j.excelTotal ? ' · Excel TOTAL ' + impMoney(j.excelTotal) : '') + '<br>Sections: ' + secs
       + (j.existing ? '<br><span class="imp-warn">That date already has ' + j.existing + ' item(s).</span>' : '');
     go.disabled = false;
+    // nothing saved on that date yet → import (save) automatically, no extra click
+    if (!j.existing && impAutoRun) { impAutoRun = false; impRun(); }
   } catch (e) { if (my === impSeq) { box.textContent = ''; impMsg('Could not read that sheet.'); } }
 }
 document.getElementById('impMode').addEventListener('change', impPreview);
