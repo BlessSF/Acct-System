@@ -47,7 +47,9 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 } catch (Throwable $e) {}
 
-$MANUAL = ['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner', 'transport_extra', 'admin_shares'];
+// Lines that get a "+ other" box beside them: line total = automatic amount (Disbursement) + the typed amount (saved automatically)
+const IS_EXTRA = ['transport_fuel' => 'transport_extra', 'taxes' => 'taxes_extra'];   // line key => typed field (add more lines here)
+$MANUAL = array_merge(['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner', 'admin_shares'], array_values(IS_EXTRA));
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
     header('Content-Type: application/json');
@@ -184,9 +186,11 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
         } catch (Throwable $e) {}
     }
     // Transportation and Fuel = DF, FARE, FUEL (automatic, from the Disbursement) + a typed "other" amount (like =7144.5+3525 in Excel)
-    $L['transport_auto']  = $L['transport_fuel'];
-    $L['transport_extra'] = $man['transport_extra'] ?? 0.0;
-    $L['transport_fuel']  = $L['transport_auto'] + $L['transport_extra'];
+    foreach (IS_EXTRA as $__lk => $__ek) {
+        $L[$__lk . '_auto'] = $L[$__lk];
+        $L[$__ek]           = $man[$__ek] ?? 0.0;
+        $L[$__lk]           = $L[$__lk . '_auto'] + $L[$__ek];
+    }
     // ADMIN Shares: type it here (saved automatically); leave empty to use the Disbursement's "Admin Salary Share"
     $L['admin_shares_auto'] = $L['admin_shares'];
     $adminTyped = array_key_exists('admin_shares', $man);
@@ -328,7 +332,7 @@ include '../layout.php';
         $label = $labelOf($key, $given);
         $vCur  = $cur['L'][$key] ?? 0; $vPrev = $prev ? ($prev['L'][$key] ?? 0) : 0;
         $isTyped = ($type === 'typed') || $key === 'net_sales' || $key === 'admin_shares';
-        $zero = ($type === 'line' && $key !== 'admin_shares' && abs($vCur) < 0.005 && (!$prev || abs($vPrev) < 0.005));
+        $zero = ($type === 'line' && $key !== 'admin_shares' && !isset(IS_EXTRA[$key]) && abs($vCur) < 0.005 && (!$prev || abs($vPrev) < 0.005));
         $tip  = $titlesOf($key);
         $showPct = !in_array($key, ['net_sales'], true);
         $rowClass = $type . ($zero ? ' zero' : '');
@@ -345,12 +349,14 @@ include '../layout.php';
           <?php elseif (!empty($cur['cnt'][$key])): ?><span class="fs-tag"><?= (int)$cur['cnt'][$key] ?> entr<?= $cur['cnt'][$key] == 1 ? 'y' : 'ies' ?></span>
           <?php endif; ?>
           <?php if ($isTyped): ?><span class="fs-st" id="st_<?= htmlspecialchars($key) ?>"></span><?php endif; ?>
-          <?php if ($key === 'transport_fuel'):
-              $exShown = array_key_exists('transport_extra', $cur['man']) ? number_format((float)$cur['man']['transport_extra'], 2, '.', ',') : ''; ?>
-            <span class="fs-tag" id="tr_auto" title="Fare &amp; Transportation + Fuel &amp; Oil + Delivery Expense (Disbursement)">auto DF, FARE, FUEL <?= number_format((float)$cur['L']['transport_auto'], 2, '.', ',') ?></span>
+          <?php if (isset(IS_EXTRA[$key])):
+              $ek = IS_EXTRA[$key];
+              $exShown = array_key_exists($ek, $cur['man']) ? number_format((float)$cur['man'][$ek], 2, '.', ',') : '';
+              $autoTxt = $key === 'transport_fuel' ? 'auto DF, FARE, FUEL ' : 'auto '; ?>
+            <span class="fs-tag" id="auto_<?= htmlspecialchars($key) ?>" title="Amount from the Disbursement Account Titles"><?= $autoTxt ?><?= number_format((float)$cur['L'][$key . '_auto'], 2, '.', ',') ?></span>
             <span style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)">+ other</span>
-            <input class="fs-in" type="text" inputmode="decimal" data-field="transport_extra" value="<?= $exShown ?>" placeholder="0.00" autocomplete="off" style="width:110px" title="Add another amount to Transportation and Fuel (saved automatically)">
-            <span class="fs-st" id="st_transport_extra"></span>
+            <input class="fs-in" type="text" inputmode="decimal" data-field="<?= htmlspecialchars($ek) ?>" value="<?= $exShown ?>" placeholder="0.00" autocomplete="off" style="width:110px" title="Add another amount to this line (saved automatically)">
+            <span class="fs-st" id="st_<?= htmlspecialchars($ek) ?>"></span>
           <?php endif; ?>
         </td>
         <?php if ($compare): ?>
@@ -391,6 +397,7 @@ const FS = {
   fy: <?= (int)$year ?>, fm: <?= (int)$month ?>,
   L: <?= json_encode($cur['L'], JSON_UNESCAPED_UNICODE) ?>,
   auto: <?= json_encode((float)$cur['L']['net_sales_auto']) ?>,
+  EXTRA: <?= json_encode(IS_EXTRA) ?>,
   VAR: <?= json_encode(IS_VAR_KEYS) ?>, FIXED: <?= json_encode(IS_FIXED_KEYS) ?>, ADMIN: <?= json_encode(IS_ADMIN_KEYS) ?>
 };
 const fmtN = n => Math.abs(n) < 0.005 ? '—' : n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -443,9 +450,10 @@ document.querySelectorAll('input.fs-in').forEach(function (inp) {
     if (f === 'net_sales') FS.L.net_sales = raw === '' ? FS.auto : (isNaN(n) ? 0 : n);
     else if (f === 'admin_shares') FS.L.admin_shares = raw === '' ? (+FS.L.admin_shares_auto || 0) : (isNaN(n) ? 0 : n);   // empty = Disbursement amount
     else FS.L[f] = raw === '' ? 0 : (isNaN(n) ? 0 : n);
-    if (f === 'transport_extra') {   // Transportation and Fuel = automatic DF, FARE, FUEL + this amount
-      FS.L.transport_fuel = (+FS.L.transport_auto || 0) + (+FS.L.transport_extra || 0);
-      const tc = document.getElementById('v_transport_fuel'); if (tc) tc.textContent = fmtN(FS.L.transport_fuel);
+    const lineKey = Object.keys(FS.EXTRA).find(function (k) { return FS.EXTRA[k] === f; });
+    if (lineKey) {   // line total = automatic amount + this typed amount
+      FS.L[lineKey] = (+FS.L[lineKey + '_auto'] || 0) + (+FS.L[f] || 0);
+      const tc = document.getElementById('v_' + lineKey); if (tc) tc.textContent = fmtN(FS.L[lineKey]);
     }
     fsRecalc();
     const st = document.getElementById('st_' + f); if (st) st.textContent = 'typing…';
