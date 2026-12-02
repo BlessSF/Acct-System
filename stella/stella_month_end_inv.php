@@ -45,6 +45,24 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `stella_categories` (
     UNIQUE KEY `uniq_store_name` (`store_name`,`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
+// ── Self-repair: a table copied from a database export can lose its PRIMARY KEY / AUTO_INCREMENT on `id`.
+//    Then every saved row gets id 0, so the page can't tell which row it is editing — renaming an item
+//    INSERTS another row instead of updating the same one. Re-number the ids and restore AUTO_INCREMENT.
+foreach ([['stella_month_end_inv', 'inv_date, category, sort_order, created_at'], ['stella_categories', 'sort_order, created_at']] as [$__t, $__ord]) {
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM `$__t` LIKE 'id'")->fetch(PDO::FETCH_ASSOC);
+        if ($col && stripos((string)$col['Extra'], 'auto_increment') === false) {
+            $bad = (int)$pdo->query("SELECT COUNT(*) FROM `$__t` WHERE id = 0 OR id IN (SELECT id FROM (SELECT id FROM `$__t` GROUP BY id HAVING COUNT(*) > 1) d)")->fetchColumn();
+            if ($bad > 0 || $col['Key'] !== 'PRI') {
+                $pdo->exec("SET @mei_i := 0");
+                $pdo->exec("UPDATE `$__t` SET id = (@mei_i := @mei_i + 1) ORDER BY $__ord");
+            }
+            if ($col['Key'] === 'PRI') $pdo->exec("ALTER TABLE `$__t` MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+            else                       $pdo->exec("ALTER TABLE `$__t` ADD PRIMARY KEY (`id`), MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+        }
+    } catch (Throwable $e) {}
+}
+
 // Tiny flag table so the default-section seed below only ever runs ONCE,
 // ever — not "once whenever the table happens to be empty". Otherwise,
 // deleting every section would make it look empty again and the defaults
@@ -115,6 +133,14 @@ $selectedDate = date('Y-m-d', mktime(0,0,0,$fMonth,$fDay,$fYear));
 $lastDay      = $selectedDate; // used for saving
 $displayDate  = $months[$fMonth-1] . ' ' . str_pad($fDay,2,'0',STR_PAD_LEFT) . ', ' . $fYear;
 
+// Any stray PHP warning/notice must never end up inside the JSON reply (the page could not read it and would
+// think the save/delete failed) → buffer the output of ajax requests and send only the clean JSON.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') ob_start();
+function meiOut(array $data): void {
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Content-Type: application/json');
+    echo json_encode($data);
+}
 // The GRAND TOTAL here is COGS END. (and next month's BEG.) → after any change, refresh COGS.
 // meiSyncAll() runs the sync right away (months oldest first so each BEG. follows the END. before it).
 $__es = __DIR__ . '/../lib/expense_sync.php';
@@ -149,6 +175,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $suppCost   = (float)($_POST['supplier_cost'] ?? 0);
         $endInvNum  = (float)($_POST['end_inv_num']   ?? 0);
         $total      = round($suppCost * $endInvNum, 2);
+        // A new row carries a key. If the first save reached the server but its reply was lost, the next save of
+        // that row finds the key and UPDATES the row it already created (instead of inserting a second one).
+        if (session_status() === PHP_SESSION_NONE) @session_start();
+        $ck = preg_replace('/[^a-zA-Z0-9]/', '', (string)($_POST['client_key'] ?? ''));
+        if ($rowId === 0 && $ck !== '' && !empty($_SESSION['mei_keys'][$ck])) {
+            $kq = $pdo->prepare("SELECT id FROM stella_month_end_inv WHERE id=? AND store_name='Stella'");
+            $kq->execute([(int)$_SESSION['mei_keys'][$ck]]);
+            $rowId = (int)$kq->fetchColumn();
+        }
 
         // The page sends the date it is showing (this request has no ?year=&month=&day= in its URL, so without it
         // the server would fall back to the current month's last day and save into the WRONG date).
@@ -165,16 +200,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             $rq = $pdo->prepare("SELECT inv_year, inv_month FROM stella_month_end_inv WHERE id=?"); $rq->execute([$rowId]);
             if ($rr = $rq->fetch(PDO::FETCH_ASSOC)) { $yr = (int)$rr['inv_year']; $mo = (int)$rr['inv_month']; }
             meiSyncAll($pdo);
-            echo json_encode(['ok'=>true,'id'=>$rowId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
+            meiOut(['ok'=>true,'id'=>$rowId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         } else {
             $pdo->prepare("INSERT INTO stella_month_end_inv (inv_date,inv_year,inv_month,store_name,category,sort_order,item_desc,unit,supplier_cost,end_inv_num,total_amount,saved_by) VALUES (?,?,?,'Stella',?,?,?,?,?,?,?,?)")
                 ->execute([$lastDay,$yr,$mo,$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name']]);
             $newId = (int)$pdo->lastInsertId();
+            if ($newId <= 0) {   // never hand the page id 0 — it would insert a new row on every later edit
+                echo json_encode(['ok'=>false,'msg'=>'Could not get a row id (the table id column is not AUTO_INCREMENT). Reload the page once to repair it.']);
+                exit;
+            }
+            if ($ck !== '') $_SESSION['mei_keys'][$ck] = $newId;
             meiSyncAll($pdo);
-            echo json_encode(['ok'=>true,'id'=>$newId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
+            meiOut(['ok'=>true,'id'=>$newId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         }
     } catch (Throwable $e) {
-        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+        meiOut(['ok'=>false,'msg'=>$e->getMessage()]);
     }
     exit;
 }
@@ -184,10 +224,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete'])) {
     header('Content-Type: application/json');
     try {
         $id = (int)($_POST['row_id'] ?? 0);
-        $pdo->prepare("DELETE FROM stella_month_end_inv WHERE id=? AND store_name='Stella'")->execute([$id]);
-        echo json_encode(['ok'=>true]);
+        $del = $pdo->prepare("DELETE FROM stella_month_end_inv WHERE id=?");
+        $del->execute([$id]);
+        meiSyncAll($pdo);
+        meiOut(['ok'=>true,'deleted'=>$del->rowCount()]);
     } catch (Throwable $e) {
-        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+        meiOut(['ok'=>false,'msg'=>$e->getMessage()]);
     }
     exit;
 }
@@ -974,6 +1016,18 @@ function markChanged(el) {
 
 // ── Auto-save: a row saves by itself a moment after you stop typing ──
 const pendingRows = new Set();
+// POST and read the reply even if the server printed a warning around the JSON; report a readable error otherwise
+async function postJson(fd) {
+  let txt = '';
+  try {
+    const res = await fetch('stella_month_end_inv.php', {method:'POST', body:fd});
+    txt = await res.text();
+    try { return JSON.parse(txt); } catch (e) {}
+    const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(txt.slice(a, b + 1)); } catch (e) {} }
+    return {ok:false, msg:'Unexpected server reply: ' + txt.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)};
+  } catch (e) { return {ok:false, msg:'Network error — check your connection.'}; }
+}
 function rowStatus(row, text, color, hideAfter) {
   const st = row.querySelector('.row-status'); if (!st) return;
   st.textContent = text; st.style.color = color || ''; st.style.display = 'block';
@@ -1001,8 +1055,10 @@ async function autoSaveRow(row) {
   row._saving = true;
   rowStatus(row, 'Saving…', 'var(--subtext)');
   const section = row.closest('.inv-section');
-  await saveRow(row, section ? section.dataset.cat : '', parseInt(row.dataset.cat), true);
+  row._savePromise = saveRow(row, section ? section.dataset.cat : '', parseInt(row.dataset.cat), true);
+  await row._savePromise;
   row._saving = false;
+  if (row._deleted) return;
   if (row._again) { row._again = false; scheduleAutoSave(row); } else pendingRows.delete(row);
 }
 // leaving a field saves its row right away (no need to wait for the pause)
@@ -1200,7 +1256,9 @@ async function saveRow(btn, catName, catIdx, auto) {
   if (!auto) { btn.textContent = '…'; btn.disabled = true; }
 
   const fd = new FormData();
+  if (!row._key) row._key = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   fd.append('ajax_save',    '1');
+  fd.append('client_key',   row._key);
   fd.append('inv_date',     INV_DATE);
   fd.append('row_id',       rowId);
   fd.append('category',     catName);
@@ -1211,8 +1269,7 @@ async function saveRow(btn, catName, catIdx, auto) {
   fd.append('end_inv_num',  endInv);
 
   try {
-    const res  = await fetch('stella_month_end_inv.php', {method:'POST', body:fd});
-    const json = await res.json();
+    const json = await postJson(fd);
     if (json.ok) {
       row.dataset.id = json.id;
       // Update total from server
@@ -1227,7 +1284,8 @@ async function saveRow(btn, catName, catIdx, auto) {
       status.textContent = '❌';
       status.style.color = 'var(--accent2)';
       status.style.display = 'block';
-      if (auto) { status.title = json.msg || ''; } else alert('Error: ' + json.msg);
+      status.title = json.msg || '';
+      if (!auto) alert('Error: ' + json.msg);
     }
   } catch(e) {
     if (auto) { status.textContent = '❌'; status.style.color = 'var(--accent2)'; status.style.display = 'block'; status.title = 'Network error — not saved'; }
@@ -1238,16 +1296,22 @@ async function saveRow(btn, catName, catIdx, auto) {
 
 async function deleteRow(btn, catIdx) {
   const row  = btn.closest('.inv-row');
+  const wasPending = pendingRows.has(row);
+  clearTimeout(row._autoT); pendingRows.delete(row);
+  // let a save that is still running finish first, so we delete the row that really exists in the database
+  if (row._savePromise) { try { await row._savePromise; } catch (e) {} }
   const id   = parseInt(row.dataset.id) || 0;
 
-  if (id > 0 && !confirm('Delete this item?')) return;
+  if (id > 0 && !confirm('Delete this item?')) { if (wasPending) scheduleAutoSave(row); return; }
 
   if (id > 0) {
     const fd = new FormData();
     fd.append('ajax_delete', '1');
     fd.append('row_id', id);
-    try { await fetch('stella_month_end_inv.php', {method:'POST', body:fd}); } catch(e) {}
+    const j = await postJson(fd);
+    if (!j.ok) { alert('Could not delete this item: ' + (j.msg || 'server error')); return; }   // keep the row so nothing looks deleted when it is not
   }
+  row._deleted = true;
 
   const tbody = row.parentElement;
   row.remove();
