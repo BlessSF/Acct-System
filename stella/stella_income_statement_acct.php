@@ -47,7 +47,7 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 } catch (Throwable $e) {}
 
-$MANUAL = ['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner', 'transport_extra'];
+$MANUAL = ['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner', 'transport_extra', 'admin_shares'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
     header('Content-Type: application/json');
@@ -187,6 +187,10 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
     $L['transport_auto']  = $L['transport_fuel'];
     $L['transport_extra'] = $man['transport_extra'] ?? 0.0;
     $L['transport_fuel']  = $L['transport_auto'] + $L['transport_extra'];
+    // ADMIN Shares: type it here (saved automatically); leave empty to use the Disbursement's "Admin Salary Share"
+    $L['admin_shares_auto'] = $L['admin_shares'];
+    $adminTyped = array_key_exists('admin_shares', $man);
+    if ($adminTyped) $L['admin_shares'] = $man['admin_shares'];
     $L['other_income'] = $man['other_income'] ?? 0.0;
     $L['depreciation'] = $man['depreciation'] ?? 0.0;
     $L['vat_payment']  = $man['vat_payment']  ?? 0.0;
@@ -323,8 +327,8 @@ include '../layout.php';
     <?php   continue; endif;
         $label = $labelOf($key, $given);
         $vCur  = $cur['L'][$key] ?? 0; $vPrev = $prev ? ($prev['L'][$key] ?? 0) : 0;
-        $isTyped = ($type === 'typed') || $key === 'net_sales';
-        $zero = ($type === 'line' && abs($vCur) < 0.005 && (!$prev || abs($vPrev) < 0.005));
+        $isTyped = ($type === 'typed') || $key === 'net_sales' || $key === 'admin_shares';
+        $zero = ($type === 'line' && $key !== 'admin_shares' && abs($vCur) < 0.005 && (!$prev || abs($vPrev) < 0.005));
         $tip  = $titlesOf($key);
         $showPct = !in_array($key, ['net_sales'], true);
         $rowClass = $type . ($zero ? ' zero' : '');
@@ -334,6 +338,7 @@ include '../layout.php';
         <td class="lbl"><?= htmlspecialchars($label) ?>
           <?php if ($key === 'net_sales'): ?>
             <span class="fs-tag" id="tag_net_sales"><?= $cur['netSalesTyped'] ? '✎ typed (clear to use Summary Report)' : '↳ Summary Report' ?></span>
+          <?php elseif ($key === 'admin_shares'): ?><span class="fs-tag" id="tag_admin_shares"><?= array_key_exists('admin_shares', $cur['man']) ? '✎ typed (clear to use Disbursement)' : '↳ Disbursement (type to change)' ?></span>
           <?php elseif ($key === 'sales_discount'): ?><span class="fs-tag">↳ Summary Report</span>
           <?php elseif ($key === 'cogs'): ?><?php if ($cur['cogsRows']): ?><span class="fs-tag">↳ Stella COGS</span><?php else: ?><a class="fs-tag" style="background:#fff1f2;color:#be123c;border-color:#fecdd3;text-decoration:none" href="stella_cogs.php?year=<?= (int)$year ?>&month=<?= (int)$month ?>" title="Enter this month's Beginning and Ending inventory in Stella COGS">⚠ no COGS entered for this month — open Stella COGS</a><?php endif; ?>
           <?php elseif ($key === 'depreciation' && $cur['depCarried']): ?><span class="fs-tag">same as <?= htmlspecialchars($cur['depCarried']) ?></span>
@@ -355,7 +360,8 @@ include '../layout.php';
         <td class="num cur <?= $negCls($vCur) ?>" id="v_<?= htmlspecialchars($key) ?>">
           <?php if ($isTyped):
               $shown = ($key === 'net_sales') ? ($cur['netSalesTyped'] ? $vCur : '') : (array_key_exists($key, $cur['man']) ? $vCur : '');
-              $ph    = ($key === 'net_sales') ? number_format($cur['L']['net_sales_auto'], 2, '.', ',') : '0.00'; ?>
+              $ph    = ($key === 'net_sales') ? number_format($cur['L']['net_sales_auto'], 2, '.', ',')
+                     : (($key === 'admin_shares') ? number_format($cur['L']['admin_shares_auto'], 2, '.', ',') : '0.00'); ?>
             <input class="fs-in" type="text" inputmode="decimal" data-field="<?= htmlspecialchars($key) ?>"
                    value="<?= $shown === '' ? '' : number_format((float)$shown, 2, '.', ',') ?>" placeholder="<?= $ph ?>" autocomplete="off">
           <?php else: ?><?= $money($vCur) ?><?php endif; ?>
@@ -434,7 +440,9 @@ document.querySelectorAll('input.fs-in').forEach(function (inp) {
     commaFmt(inp);
     const f = inp.dataset.field, raw = inp.value.trim().replace(/,/g, '');
     const n = parseFloat(raw.replace(/[^0-9.\-]/g, ''));
-    if (f === 'net_sales') FS.L.net_sales = raw === '' ? FS.auto : (isNaN(n) ? 0 : n); else FS.L[f] = raw === '' ? 0 : (isNaN(n) ? 0 : n);
+    if (f === 'net_sales') FS.L.net_sales = raw === '' ? FS.auto : (isNaN(n) ? 0 : n);
+    else if (f === 'admin_shares') FS.L.admin_shares = raw === '' ? (+FS.L.admin_shares_auto || 0) : (isNaN(n) ? 0 : n);   // empty = Disbursement amount
+    else FS.L[f] = raw === '' ? 0 : (isNaN(n) ? 0 : n);
     if (f === 'transport_extra') {   // Transportation and Fuel = automatic DF, FARE, FUEL + this amount
       FS.L.transport_fuel = (+FS.L.transport_auto || 0) + (+FS.L.transport_extra || 0);
       const tc = document.getElementById('v_transport_fuel'); if (tc) tc.textContent = fmtN(FS.L.transport_fuel);
@@ -454,6 +462,7 @@ async function fsSave(field, raw, st) {
   try {
     const r = await (await fetch('stella_income_statement_acct.php', {method: 'POST', body: fd})).json();
     if (st) st.textContent = r.ok ? '✓ saved' : '✗ ' + (r.msg || 'not saved');
+    if (field === 'admin_shares') { const t = document.getElementById('tag_admin_shares'); if (t) t.textContent = raw === '' ? '↳ Disbursement (type to change)' : '✎ typed (clear to use Disbursement)'; }
     if (field === 'net_sales') { const t = document.getElementById('tag_net_sales'); if (t) t.textContent = raw === '' ? '↳ Summary Report' : '✎ typed (clear to use Summary Report)'; }
   } catch (e) { if (st) st.textContent = '✗ network error'; }
 }
