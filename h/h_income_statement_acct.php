@@ -165,14 +165,7 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
     // Net Sales (auto) = Store Gross total of the H Summary Report
     $L['net_sales_auto'] = 0.0;
     try { $L['net_sales_auto'] = round(array_sum(hStoreGrossByDate($pdo, $y, $m)), 2); } catch (Throwable $e) {}
-    // + the extra CARWASH row of the Summary:  Z Reading + Discount − SC for Depo − Marketing Pull Out
-    try {
-        $cwq = $pdo->prepare("SELECT z_reading_gross, discount, sc_for_depo, marketing_pull_out FROM `h_report_entries` WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
-        $cwq->execute([sprintf('%04d-%02d-%02d', $y, $m, cal_days_in_month(CAL_GREGORIAN, $m, $y))]);
-        if ($cw = $cwq->fetch(PDO::FETCH_ASSOC)) {
-            $L['net_sales_auto'] = round($L['net_sales_auto'] + (float)$cw['z_reading_gross'] + (float)$cw['discount'] - (float)$cw['sc_for_depo'] - (float)$cw['marketing_pull_out'], 2);
-        }
-    } catch (Throwable $e) {}
+    // (hStoreGrossByDate already includes the Summary's CARWASH row and the live Z Reading formula)
 
     // Cost of Sales from the H COGS page
     $L['cogs'] = 0.0; $cogsRows = 0;

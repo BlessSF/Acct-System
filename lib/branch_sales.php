@@ -249,13 +249,51 @@ function hStoreGrossByDate(PDO $pdo, int $year, int $month): array
                                     - (float)$r['sc_for_depo'] - (float)$r['marketing_pull_out'];
         }
     } catch (Throwable $e) {}
+    $srRows = [];
     try {   // the H Sales Report takes priority
-        $st = $pdo->prepare("SELECT report_date, z_reading_gross, discount, service_charge, marketing_pull_out
+        $st = $pdo->prepare("SELECT report_date, z_reading_gross, carwash_sales, discount, service_charge, marketing_pull_out
             FROM `h_sales_report` WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=?");
         $st->execute([$year, $month]);
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $out[$r['report_date']] = (float)$r['z_reading_gross'] + (float)$r['discount']
-                                    - (float)$r['service_charge'] - (float)$r['marketing_pull_out'];
+        $srRows = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) { $srRows = []; }
+
+    // Z Reading Gross is computed LIVE with the same formula the H Sales Report page and the H Summary
+    // Report use (the stored z_reading_gross column can be stale for days saved before Advance Payment /
+    // GC Sold fed it):  Dine In (cash+palawan+card+unpaid) + Marketing Pullout + Grab + GC Sold
+    //                   + Bar Sales + Carwash Sales + Advance Payment
+    $diTot = []; $secTot = []; $barTot = [];
+    try {
+        $q = $pdo->prepare("SELECT report_date, COALESCE(SUM(cash),0)+COALESCE(SUM(palawan_pay),0)+COALESCE(SUM(card_swipe_qr),0)+COALESCE(SUM(unpaid_credit_amount),0) t
+            FROM h_dinein_rows WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=? GROUP BY report_date");
+        $q->execute([$year, $month]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $diTot[$r['report_date']] = (float)$r['t'];
+        $q = $pdo->prepare("SELECT report_date, section, COALESCE(SUM(amount),0) t FROM h_sales_detail_rows
+            WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=?
+            AND section IN ('marketing_pullout','grab','gc_sold','advance_payment') GROUP BY report_date, section");
+        $q->execute([$year, $month]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $secTot[$r['report_date']][$r['section']] = (float)$r['t'];
+    } catch (Throwable $e) {}
+    try {
+        $q = $pdo->prepare("SELECT report_date, COALESCE(SUM(amount_card),0)+COALESCE(SUM(amount_cash),0)+COALESCE(SUM(amount_qr),0) t
+            FROM h_extra_sales_rows WHERE store_name='H' AND section='bar_sales' AND YEAR(report_date)=? AND MONTH(report_date)=? GROUP BY report_date");
+        $q->execute([$year, $month]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $barTot[$r['report_date']] = (float)$r['t'];
+    } catch (Throwable $e) {}
+
+    foreach ($srRows as $r) {
+        $d = $r['report_date'];
+        $z = ($diTot[$d] ?? 0) + ($secTot[$d]['marketing_pullout'] ?? 0) + ($secTot[$d]['grab'] ?? 0)
+           + ($secTot[$d]['gc_sold'] ?? 0) + ($barTot[$d] ?? 0) + (float)($r['carwash_sales'] ?? 0)
+           + ($secTot[$d]['advance_payment'] ?? 0);
+        $out[$d] = $z + (float)$r['discount'] - (float)$r['service_charge'] - (float)$r['marketing_pull_out'];
+    }
+
+    // The extra CARWASH row at the bottom of the H Summary Report (stored on the month's last day)
+    try {
+        $q = $pdo->prepare("SELECT z_reading_gross, discount, sc_for_depo, marketing_pull_out FROM `h_report_entries` WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
+        $q->execute([sprintf('%04d-%02d-%02d', $year, $month, cal_days_in_month(CAL_GREGORIAN, $month, $year))]);
+        if ($cw = $q->fetch(PDO::FETCH_ASSOC)) {
+            $out['CARWASH'] = (float)$cw['z_reading_gross'] + (float)$cw['discount'] - (float)$cw['sc_for_depo'] - (float)$cw['marketing_pull_out'];
         }
     } catch (Throwable $e) {}
     return $out;
