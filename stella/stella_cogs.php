@@ -63,6 +63,15 @@ try {
     }
 } catch (Throwable $e) {}
 
+// Which "BILLING TO COMMI (COGS)" column of COGS Monitoring feeds the STELLA line (per month): 'rhea' (default) or 'kitchen'.
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `stella_cogs_monitoring_set` (
+        `ym`           char(7) NOT NULL,
+        `commi_source` varchar(10) NOT NULL DEFAULT 'rhea',
+        PRIMARY KEY (`ym`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+} catch (Throwable $e) {}
+
 // ── PURC. comes from Disbursement ("Purchases - Non-Vat" / "Purchases - Vatable" → Stella Expenses Purchases) ──
 $__es = __DIR__ . '/../lib/expense_sync.php';
 if (is_file($__es)) {
@@ -226,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
 }
 
 // ── AJAX: Purchases by Commi — save / delete one line ────────
-// STELLA (permanent line) = COGS Monitoring "Stella kitchen copy – billing to Commi" month total
+// STELLA (permanent line) = COGS Monitoring "billing to Commi (COGS)" month total — RHEA COPY (default) or STELLA KITCHEN COPY, chosen with the switch on this page
 function commiStella(PDO $pdo, int $y, int $m): float {
     return function_exists('expCommiAutoTotal') ? expCommiAutoTotal($pdo, 'stella_cogs', $y, $m) : 0.0;
 }
@@ -235,6 +244,22 @@ function commiNet(PDO $pdo, int $y, int $m): float {
     $q->execute([$y, $m]);
     return round((float)$q->fetchColumn() + commiStella($pdo, $y, $m), 2);
 }
+// ── AJAX: choose which COGS Monitoring column feeds the STELLA line (RHEA COPY default / STELLA KITCHEN COPY) ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_commi_source'])) {
+    header('Content-Type: application/json');
+    try {
+        $y = (int)($_POST['year'] ?? 0); $m = (int)($_POST['month'] ?? 0);
+        $src = (($_POST['source'] ?? '') === 'kitchen') ? 'kitchen' : 'rhea';
+        if ($y < 2000 || $m < 1 || $m > 12) { echo json_encode(['ok'=>false,'msg'=>'Invalid month']); exit; }
+        $pdo->prepare("INSERT INTO stella_cogs_monitoring_set (ym,commi_source) VALUES (?,?) ON DUPLICATE KEY UPDATE commi_source=VALUES(commi_source)")
+            ->execute([sprintf('%04d-%02d', $y, $m), $src]);
+        // PURC. (and COS) of the month pick up the new STELLA amount right away
+        try { if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'stella_cogs', 'stella_expenses', 'Stella', null, false); } catch (Throwable $e) {}
+        echo json_encode(['ok'=>true, 'source'=>$src, 'stella'=>commiStella($pdo, $y, $m), 'net'=>commiNet($pdo, $y, $m), 'rows'=>cogsMonthState($pdo, $y, $m)]);
+    } catch (Throwable $e) { echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]); }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['ajax_commi_save']) || isset($_POST['ajax_commi_delete']))) {
     header('Content-Type: application/json');
     try {
@@ -369,6 +394,7 @@ if (!$commiRows) {   // starting lines, same as the Excel (saved once an amount 
         ['id'=>0, 'label'=>'MRKTG EXPENSES', 'sign'=>-1, 'amount'=>0],
     ];
 }
+$commiSrc = function_exists('stellaCommiSource') ? stellaCommiSource($pdo, $fYear, $fMonth) : 'rhea';
 $commiStellaNow = commiStella($pdo, $fYear, $fMonth);
 $commiNetNow = commiNet($pdo, $fYear, $fMonth);
 
@@ -530,6 +556,20 @@ include '../layout.php';
     Purchases by Commi — <?= strtoupper($months[$fMonth-1]) ?> <?= $fYear ?>
     <span>Commi total (Add − Less) + Other Purchases from the Disbursement = this month's PURC.</span>
   </div>
+  <div class="srcbar">
+    <b>STELLA line uses (COGS Monitoring → BILLING TO COMMI (COGS)):</b>
+    <button type="button" class="srcbtn<?= $commiSrc === 'rhea' ? ' on' : '' ?>" data-src="rhea" onclick="setCommiSource('rhea')">RHEA COPY</button>
+    <button type="button" class="srcbtn<?= $commiSrc === 'kitchen' ? ' on' : '' ?>" data-src="kitchen" onclick="setCommiSource('kitchen')">STELLA KITCHEN COPY</button>
+    <span class="srcnote">for <?= $months[$fMonth-1] ?> <?= $fYear ?> · default is RHEA COPY · you can change it any time</span>
+    <span id="srcMsg" class="srcmsg"></span>
+  </div>
+  <style>
+  .srcbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:9px 14px; background:#f0fdf4; border-bottom:1px solid #bbf7d0; font-size:.74rem; color:#14532d; }
+  .srcbtn { border:1px solid #86efac; background:#fff; color:#166534; border-radius:8px; padding:5px 12px; font-size:.72rem; font-weight:700; cursor:pointer; font-family:inherit; }
+  .srcbtn.on { background:#15803d; border-color:#15803d; color:#fff; }
+  .srcnote { font-size:.64rem; color:#4b5563; }
+  .srcmsg { font-size:.66rem; font-weight:700; color:#15803d; }
+  </style>
   <div class="commi-wrap">
   <table class="commi-tbl" id="commiTbl">
     <thead>
@@ -543,8 +583,8 @@ include '../layout.php';
       </tr>
     </thead>
     <tbody id="commiFixed">
-      <tr class="fixed" title="Automatic: total of STELLA KITCHEN COPY – BILLING TO COMMI (COGS) in COGS Monitoring for this month">
-        <td class="fx-name">STELLA <span class="commi-auto">AUTO · COGS MONITORING</span></td>
+      <tr class="fixed" id="commiStellaRow" title="Automatic: month total of the chosen BILLING TO COMMI (COGS) column in COGS Monitoring (switch above)">
+        <td class="fx-name">STELLA <span class="commi-auto" id="commiStellaBadge">AUTO · COGS MONITORING · <?= $commiSrc === 'kitchen' ? 'KITCHEN COPY' : 'RHEA COPY' ?></span></td>
         <td class="fx-sign">+ Add</td>
         <td class="ro stella" id="commiStella"><?= number_format($commiStellaNow,2) ?></td>
         <td class="ro" id="commiOther"><?= number_format($purcAuto,2) ?></td>
@@ -679,7 +719,8 @@ const PREV_END_INV = <?= $prevEndInv ?>;
 const PURC_AUTO = <?= $purcNew ?>;
 let PURC_LEDGER = <?= $purcAuto + $commiNetNow ?>;   // Disbursement purchases + Purchases by Commi
 const OTHER_PURC = <?= $purcAuto ?>;
-const COMMI_STELLA = <?= $commiStellaNow ?>;   // permanent STELLA line, from COGS Monitoring
+let COMMI_STELLA = <?= $commiStellaNow ?>;   // permanent STELLA line, from COGS Monitoring (RHEA COPY / STELLA KITCHEN COPY)
+let COMMI_SRC = <?= json_encode($commiSrc) ?>;
 
 // ── Purchases by Commi ────────────────────────────────────
 function commiRecalc() {
@@ -751,6 +792,25 @@ function commiAdd() {
     <td class="st"><button class="commi-del" onclick="commiDelete(this)" title="Remove this line">✕</button> <span class="cst"></span></td>`;
   body.appendChild(tr);
   tr.querySelector('.lbl').focus();
+}
+
+// ── choose RHEA COPY / STELLA KITCHEN COPY for the STELLA line ──
+async function setCommiSource(src) {
+  if (src === COMMI_SRC) return;
+  const msg = document.getElementById('srcMsg'); msg.style.color = '#15803d'; msg.textContent = 'Saving…';
+  const fd = new FormData(); fd.append('ajax_commi_source', '1'); fd.append('year', CURR_YEAR); fd.append('month', CURR_MONTH); fd.append('source', src);
+  try {
+    const j = await (await fetch('stella_cogs.php', {method: 'POST', body: fd})).json();
+    if (!j.ok) { msg.style.color = '#b91c1c'; msg.textContent = j.msg || 'Could not save.'; return; }
+    COMMI_SRC = j.source; COMMI_STELLA = j.stella;
+    document.querySelectorAll('.srcbtn').forEach(b => b.classList.toggle('on', b.dataset.src === COMMI_SRC));
+    document.getElementById('commiStellaBadge').textContent = 'AUTO · COGS MONITORING · ' + (COMMI_SRC === 'kitchen' ? 'KITCHEN COPY' : 'RHEA COPY');
+    document.getElementById('commiStella').textContent = fmtN(COMMI_STELLA);
+    document.getElementById('commiRowTotal').textContent = fmtN(COMMI_STELLA + OTHER_PURC);
+    commiRecalc();
+    if (typeof applyState === 'function') applyState(j.rows);
+    msg.textContent = 'STELLA line now uses ' + (COMMI_SRC === 'kitchen' ? 'STELLA KITCHEN COPY' : 'RHEA COPY') + ' ✓';
+  } catch (e) { msg.style.color = '#b91c1c'; msg.textContent = 'Network error.'; }
 }
 document.addEventListener('DOMContentLoaded', commiRecalc);
 

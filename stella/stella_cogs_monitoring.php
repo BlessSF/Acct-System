@@ -67,6 +67,13 @@ try {
     $pdo->exec("UPDATE `stella_cogs_monitoring` SET other_expenses = other_expenses + bottled_water_sodas, bottled_water_sodas = 0 WHERE bottled_water_sodas <> 0");
 } catch (Throwable $e) {}
 
+// Which "BILLING TO COMMI (COGS)" column is counted in TOTAL COGS (per month). Default: RHEA COPY.
+$pdo->exec("CREATE TABLE IF NOT EXISTS `stella_cogs_monitoring_set` (
+    `ym`           char(7) NOT NULL,
+    `commi_source` varchar(10) NOT NULL DEFAULT 'rhea',
+    PRIMARY KEY (`ym`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
 const COGS_LIMIT = 45.5;   // % — "COGS PASSED" below this, "COGS OVER COST" otherwise (same as the Excel)
 
 // DB column ⇄ field order used by the table (index = position in the row)
@@ -77,13 +84,25 @@ $FIELDS = ['sm_kitchen_copy','rhea_copy','rhea_copy_parcel','gulay_store_copy','
 // ── AJAX: Save row ───────────────────────────────────────
 // The STELLA KITCHEN COPY column feeds the permanent "STELLA" line of COGS → Purchases by Commi,
 // so after any change here refresh the COGS PURC./COS (runs after the JSON reply is sent).
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['ajax_action'] ?? '', ['save_row','import_rows','delete_row','clear_month'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['ajax_action'] ?? '', ['save_row','import_rows','delete_row','clear_month','save_commi_source'], true)) {
     register_shutdown_function(function () use ($pdo) {
         $f = __DIR__ . '/../lib/expense_sync.php';
         if (!is_file($f)) return;
         require_once $f;
         try { expSyncCogsPurchases($pdo, 'stella_cogs', 'stella_expenses', 'Stella', null, false); } catch (Throwable $e) {}
     });
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === 'save_commi_source') {
+    header('Content-Type: application/json');
+    $ym  = trim($_POST['ym'] ?? '');
+    $src = (($_POST['source'] ?? '') === 'kitchen') ? 'kitchen' : 'rhea';
+    if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $ym)) { echo json_encode(['ok'=>false,'msg'=>'Bad month.']); exit; }
+    try {
+        $pdo->prepare("INSERT INTO stella_cogs_monitoring_set (ym,commi_source) VALUES (?,?) ON DUPLICATE KEY UPDATE commi_source=VALUES(commi_source)")->execute([$ym, $src]);
+        echo json_encode(['ok'=>true,'source'=>$src]);
+    } catch (Throwable $e) { echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]); }
+    exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === 'save_row') {
@@ -189,6 +208,10 @@ $fMonth = max(1, min(12, $fMonth));
 $mStart = sprintf('%04d-%02d-01', $fYear, $fMonth);
 $mEnd   = date('Y-m-t', strtotime($mStart));
 
+// which BILLING TO COMMI (COGS) column counts as COGS this month: 'rhea' (default) or 'kitchen'
+$commiSrc = 'rhea';
+try { $q = $pdo->prepare("SELECT commi_source FROM stella_cogs_monitoring_set WHERE ym=?"); $q->execute([sprintf('%04d-%02d', $fYear, $fMonth)]); if ($q->fetchColumn() === 'kitchen') $commiSrc = 'kitchen'; } catch (Throwable $e) {}
+
 [$bClause, $bParams] = branchFilter('store_name');
 $stmt = $pdo->prepare("SELECT * FROM stella_cogs_monitoring WHERE entry_date BETWEEN ? AND ? AND $bClause ORDER BY entry_date,sort_order,id");
 $stmt->execute(array_merge([$mStart, $mEnd], $bParams));
@@ -196,8 +219,10 @@ $rows = $stmt->fetchAll();
 
 // the Excel formulas
 function calcRow(array $r): array {
+    global $commiSrc;
     $b = (float)$r['sm_kitchen_copy']; $d = (float)$r['rhea_copy'];
-    $p = $b + (float)$r['gulay_store_copy'] + (float)$r['gulay'] + (float)$r['mikmik'] + (float)$r['direct_purchases'] + (float)$r['other_expenses'];
+    $base = ($commiSrc === 'kitchen') ? $b : $d;      // the BILLING TO COMMI (COGS) column chosen for this month (default RHEA COPY)
+    $p = $base + (float)$r['gulay_store_copy'] + (float)$r['gulay'] + (float)$r['mikmik'] + (float)$r['direct_purchases'] + (float)$r['other_expenses'];
     $w = (float)$r['total_sales_per_day'];
     return [
         'nonCogs' => $b - $d,
@@ -385,8 +410,23 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
   <div class="legend">
     <span><i class="lg cg"></i> COGS (counted in TOTAL COGS)</span>
     <span><i class="lg nn"></i> NON COGS</span>
-    <span>TOTAL COGS = Stella kitchen copy + Gulay + Seafood + Others (gas not included) · COGS % = TOTAL COGS ÷ TOTAL SALES FROM POS · must stay under <?= COGS_LIMIT ?>%</span>
+    <span>TOTAL COGS = <b id="srcName"><?= $commiSrc === 'kitchen' ? 'Stella kitchen copy' : 'Rhea copy' ?></b> + Gulay + Seafood + Others (gas not included) · COGS % = TOTAL COGS ÷ TOTAL SALES FROM POS · must stay under <?= COGS_LIMIT ?>%</span>
   </div>
+  <div class="srcbar">
+    <b>BILLING TO COMMI (COGS) counted as COGS:</b>
+    <span class="srcpill" id="srcPill"><?= $commiSrc === 'kitchen' ? 'STELLA KITCHEN COPY' : 'RHEA COPY' ?></span>
+    <span class="srcnote">for <?= $months[$fMonth-1] ?> <?= $fYear ?> · change it in <a href="stella_cogs.php?month=<?= $fMonth ?>&year=<?= $fYear ?>">COGS → Purchases by Commi</a></span>
+  </div>
+  <style>
+  .srcbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px; margin:6px 0 8px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; font-size:.74rem; color:#14532d; }
+  .srcbtn { border:1px solid #86efac; background:#fff; color:#166534; border-radius:8px; padding:5px 12px; font-size:.72rem; font-weight:700; cursor:pointer; font-family:inherit; }
+  .srcbtn.on { background:#15803d; border-color:#15803d; color:#fff; }
+  .srcnote { font-size:.64rem; color:#4b5563; }
+  .srcpill { background:#15803d; color:#fff; border-radius:8px; padding:4px 11px; font-size:.7rem; font-weight:800; }
+  .srcnote a { color:#15803d; font-weight:700; }
+  .cogs-tbl th.src-used::after { content:'✓ USED IN COGS'; display:block; margin-top:3px; font-size:.5rem; letter-spacing:.04em; color:#15803d; }
+  .cogs-tbl th.src-off { opacity:.75; }
+  </style>
   <div class="tblwrap">
   <table class="cogs-tbl" id="cogsTbl">
     <thead>
@@ -414,9 +454,9 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
         <th rowspan="2"></th>
       </tr>
       <tr>
-        <th class="g-commi">STELLA KITCHEN COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
+        <th class="g-commi" data-srcth="kitchen">STELLA KITCHEN COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
         <th class="g-commi">BILLING TO COMMI<br><span class="sub">(NON COGS)</span></th>
-        <th class="g-commi">RHEA COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
+        <th class="g-commi" data-srcth="rhea">RHEA COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
         <th class="g-commi">GULAY BILLING</th>
         <th class="g-cogs">GULAY STORE COPY<br><span class="sub">(COMMI BILL)</span></th>
         <th class="g-cogs">GULAY<br><span class="sub">(STORE EXPENSES)</span></th>
@@ -494,9 +534,11 @@ function commaLive(el) {
 }
 
 // the Excel formulas, per row
+let COMMI_SRC = <?= json_encode($commiSrc) ?>;      // 'rhea' (default) | 'kitchen' — which BILLING TO COMMI (COGS) column counts as COGS
 function calc(tr) {
   const b = val(tr,'sm_kitchen_copy'), d = val(tr,'rhea_copy');
-  const p = b + val(tr,'gulay_store_copy') + val(tr,'gulay') + val(tr,'mikmik') + val(tr,'direct_purchases') + val(tr,'other_expenses');
+  const base = COMMI_SRC === 'kitchen' ? b : d;
+  const p = base + val(tr,'gulay_store_copy') + val(tr,'gulay') + val(tr,'mikmik') + val(tr,'direct_purchases') + val(tr,'other_expenses');
   const w = val(tr,'total_sales_per_day');
   const set = (k, t, html) => { const c = tr.querySelector('[data-c="' + k + '"]'); if (c) { if (html) c.innerHTML = t; else c.textContent = t; } };
   set('nonCogs', fmt(b - d));
@@ -507,6 +549,14 @@ function calc(tr) {
   set('status', w > 0 ? '<span class="badge ' + (ok ? 'badge-ok' : 'badge-bad') + '">' + (ok ? 'COGS PASSED' : 'COGS OVER COST') + '</span>' : '', true);
   set('mpPct', w > 0 ? pctS(val(tr,'total_mp') / w * 100) : '');
 }
+
+
+// ── choose which BILLING TO COMMI (COGS) column counts as COGS (saved per month) ──
+function paintCommiSource() {
+  document.querySelectorAll('th[data-srcth]').forEach(th => { const on = th.dataset.srcth === COMMI_SRC; th.classList.toggle('src-used', on); th.classList.toggle('src-off', !on); });
+  const n = document.getElementById('srcName'); if (n) n.textContent = COMMI_SRC === 'kitchen' ? 'Stella kitchen copy' : 'Rhea copy';
+}
+document.addEventListener('DOMContentLoaded', paintCommiSource);
 
 function totals() {
   const T = {}; const add = (k, v) => T[k] = (T[k] || 0) + v;
@@ -772,7 +822,7 @@ function impPreview() {
     prev.style.display = 'none'; go.disabled = true; return;
   }
   let sales = 0, cogs = 0;
-  rows.forEach(r => { sales += r.total_sales_per_day; cogs += r.sm_kitchen_copy + r.gulay_store_copy + r.gulay + r.mikmik + r.direct_purchases + r.other_expenses; });
+  rows.forEach(r => { sales += r.total_sales_per_day; cogs += (COMMI_SRC === 'kitchen' ? r.sm_kitchen_copy : r.rhea_copy) + r.gulay_store_copy + r.gulay + r.mikmik + r.direct_purchases + r.other_expenses; });
   info.textContent = rows.length + ' day(s) will be imported into ' + label + '  ·  Total sales ₱' + fmt(sales) + '  ·  Total COGS ₱' + fmt(cogs) + (sales > 0 ? ' (' + pctS(cogs / sales * 100) + ')' : '');
   prev.innerHTML = '<table><tr><th>Date</th><th>Kitchen copy</th><th>Total sales (POS)</th><th>Manpower</th></tr>' +
     rows.map(r => '<tr><td>' + r.entry_date + '</td><td>' + fmt(r.sm_kitchen_copy) + '</td><td>' + fmt(r.total_sales_per_day) + '</td><td>' + fmt(r.total_mp) + '</td></tr>').join('') + '</table>';
