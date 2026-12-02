@@ -47,7 +47,7 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 } catch (Throwable $e) {}
 
-$MANUAL = ['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner'];
+$MANUAL = ['net_sales', 'other_income', 'depreciation', 'vat_payment', 'roi_owner', 'transport_extra'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
     header('Content-Type: application/json');
@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
 // ── FS lines → Account Titles of the Stella Disbursement (edit here to change the grouping) ──
 $FS_LINES = [
     'equipment_supplies' => ['Equipment and Supplies',            ['Kitchen Supplies', 'Other Equipment']],
-    'transport_fuel'     => ['Transportation and Fuel',           ['Fare & Transportation', 'Fuel & Oil']],
+    'transport_fuel'     => ['Transportation and Fuel',           ['Fare & Transportation', 'Fuel & Oil', 'Delivery Expense']],   // = DF, FARE, FUEL (auto) + the typed "other" amount
     'lpg'                => ['LPG',                               ['Solane']],
     'rent'               => ['Rent',                              ['Rent']],
     'water_elec'         => ['Water and Electricity',             ['Water', 'Light', 'Telephone, Light & Water']],
@@ -90,7 +90,7 @@ $FS_LINES = [
     'representation'     => ['Representation/Employee Benefits',  ['Representation Expense']],
     'professional'       => ['Professional/Administrative Fees',  ['Professional Fee', 'Bookkeeping Fee']],
     'communication'      => ['Communication',                     ['Communication']],
-    'freight'            => ['Freight Charge & Storage',          ['Delivery Expense']],
+    'freight'            => ['Freight Charge & Storage',          []],   // Delivery Expense is now inside Transportation and Fuel (DF, FARE, FUEL)
     'repairs'            => ['Repairs and Maintenance',           ['Repairs and Maintenance']],
     'marketing'          => ['Sponsorship and Marketing',         ['Advertisement', 'Marketing']],
     'taxes'              => ['Taxes and Licenses-Others',         ['Taxes and Licenses']],
@@ -183,6 +183,10 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
             if ($r = $st->fetch(PDO::FETCH_ASSOC)) { $man['depreciation'] = (float)$r['amount']; $depCarried = date('M Y', mktime(0, 0, 0, (int)$r['fm'], 1, (int)$r['fy'])); }
         } catch (Throwable $e) {}
     }
+    // Transportation and Fuel = DF, FARE, FUEL (automatic, from the Disbursement) + a typed "other" amount (like =7144.5+3525 in Excel)
+    $L['transport_auto']  = $L['transport_fuel'];
+    $L['transport_extra'] = $man['transport_extra'] ?? 0.0;
+    $L['transport_fuel']  = $L['transport_auto'] + $L['transport_extra'];
     $L['other_income'] = $man['other_income'] ?? 0.0;
     $L['depreciation'] = $man['depreciation'] ?? 0.0;
     $L['vat_payment']  = $man['vat_payment']  ?? 0.0;
@@ -336,6 +340,13 @@ include '../layout.php';
           <?php elseif (!empty($cur['cnt'][$key])): ?><span class="fs-tag"><?= (int)$cur['cnt'][$key] ?> entr<?= $cur['cnt'][$key] == 1 ? 'y' : 'ies' ?></span>
           <?php endif; ?>
           <?php if ($isTyped): ?><span class="fs-st" id="st_<?= htmlspecialchars($key) ?>"></span><?php endif; ?>
+          <?php if ($key === 'transport_fuel'):
+              $exShown = array_key_exists('transport_extra', $cur['man']) ? number_format((float)$cur['man']['transport_extra'], 2, '.', ',') : ''; ?>
+            <span class="fs-tag" id="tr_auto" title="Fare &amp; Transportation + Fuel &amp; Oil + Delivery Expense (Disbursement)">auto DF, FARE, FUEL <?= number_format((float)$cur['L']['transport_auto'], 2, '.', ',') ?></span>
+            <span style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)">+ other</span>
+            <input class="fs-in" type="text" inputmode="decimal" data-field="transport_extra" value="<?= $exShown ?>" placeholder="0.00" autocomplete="off" style="width:110px" title="Add another amount to Transportation and Fuel (saved automatically)">
+            <span class="fs-st" id="st_transport_extra"></span>
+          <?php endif; ?>
         </td>
         <?php if ($compare): ?>
         <td class="num <?= $negCls($vPrev) ?>"><?= $money($vPrev) ?></td>
@@ -424,6 +435,10 @@ document.querySelectorAll('input.fs-in').forEach(function (inp) {
     const f = inp.dataset.field, raw = inp.value.trim().replace(/,/g, '');
     const n = parseFloat(raw.replace(/[^0-9.\-]/g, ''));
     if (f === 'net_sales') FS.L.net_sales = raw === '' ? FS.auto : (isNaN(n) ? 0 : n); else FS.L[f] = raw === '' ? 0 : (isNaN(n) ? 0 : n);
+    if (f === 'transport_extra') {   // Transportation and Fuel = automatic DF, FARE, FUEL + this amount
+      FS.L.transport_fuel = (+FS.L.transport_auto || 0) + (+FS.L.transport_extra || 0);
+      const tc = document.getElementById('v_transport_fuel'); if (tc) tc.textContent = fmtN(FS.L.transport_fuel);
+    }
     fsRecalc();
     const st = document.getElementById('st_' + f); if (st) st.textContent = 'typing…';
     clearTimeout(fsTimers[f]);
