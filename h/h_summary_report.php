@@ -284,12 +284,43 @@ try {
         $salesRows[$r['report_date']]['_' . $r['section'] . '_total'] = (float)$r['total'];
     }
 
-    // Z READING GROSS (INCL SC/MKTG) on this page = the Sales Report's Z Reading Gross + that day's ADVANCE PAYMENT + that day's GC SOLD
+    // Z READING GROSS (INCL SC/MKTG) — computed LIVE with the exact same formula the H Sales Report
+    // page uses (NOT the stored z_reading_gross column, which can be stale/inconsistent between days):
+    //   DINE IN total (Cash + Palawan Pay + Card/Swipe/QR + Unpaid/Credit)
+    //   + Marketing Pullout + Grab + GC Sold (Gift Card) + Bar Sales + Carwash Sales + Advance Payment
+    $diTot = [];
+    $dzStmt = $pdo->prepare("SELECT report_date,
+            COALESCE(SUM(cash),0)+COALESCE(SUM(palawan_pay),0)+COALESCE(SUM(card_swipe_qr),0)+COALESCE(SUM(unpaid_credit_amount),0) AS t
+        FROM h_dinein_rows WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=? GROUP BY report_date");
+    $dzStmt->execute([$fYear, $fMonth]);
+    foreach ($dzStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $diTot[$r['report_date']] = (float)$r['t'];
+
+    $secTot = [];   // [date][section] => total  (marketing_pullout, grab, gc_sold, advance_payment)
+    $szStmt = $pdo->prepare("SELECT report_date, section, COALESCE(SUM(amount),0) AS t
+        FROM h_sales_detail_rows WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=?
+        AND section IN ('marketing_pullout','grab','gc_sold','advance_payment') GROUP BY report_date, section");
+    $szStmt->execute([$fYear, $fMonth]);
+    foreach ($szStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $secTot[$r['report_date']][$r['section']] = (float)$r['t'];
+
+    $barTot = [];
+    try {
+        $bzStmt = $pdo->prepare("SELECT report_date,
+                COALESCE(SUM(amount_card),0)+COALESCE(SUM(amount_cash),0)+COALESCE(SUM(amount_qr),0) AS t
+            FROM h_extra_sales_rows WHERE store_name='H' AND section='bar_sales'
+            AND YEAR(report_date)=? AND MONTH(report_date)=? GROUP BY report_date");
+        $bzStmt->execute([$fYear, $fMonth]);
+        foreach ($bzStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $barTot[$r['report_date']] = (float)$r['t'];
+    } catch (Throwable $ignored) {}
+
     foreach ($salesRows as $d => $srr) {
         $salesRows[$d]['_z_plus_advance'] = round(
-            (float)($srr['z_reading_gross'] ?? 0)
-          + (float)($srr['_advance_payment_total'] ?? 0)
-          + (float)($srr['_gc_sold_total'] ?? 0), 2);
+              ($diTot[$d] ?? 0)
+            + ($secTot[$d]['marketing_pullout'] ?? 0)
+            + ($secTot[$d]['grab'] ?? 0)
+            + ($secTot[$d]['gc_sold'] ?? 0)
+            + ($barTot[$d] ?? 0)
+            + (float)($srr['carwash_sales'] ?? 0)
+            + ($secTot[$d]['advance_payment'] ?? 0), 2);
     }
 } catch (Throwable $ignored) {}
 
@@ -300,7 +331,7 @@ try {
 // Sales, and both Remarks — have no equivalent in h_sales_report and
 // stay manual entries, same as before.
 $SALES_MAP = [
-    'z_reading_gross'       => '_z_plus_advance',          // Sales Report Z Reading Gross + ADVANCE PAYMENT + GC SOLD box totals
+    'z_reading_gross'       => '_z_plus_advance',          // Live Sales Report Z Reading formula (DineIn + Mktg + Grab + GC Sold + Bar + Carwash + Advance)
     'cash_for_depo'         => 'coh',
     'sales_of_day_swipe'    => 'maya_swipe',
     'palawan_gcash'         => 'gcash',
@@ -584,7 +615,7 @@ include '../layout.php';
       <th class="g-calc col-num">GROSS SALES EXCL MKTG</th>
       <th class="g-calc col-num">STORE GROSS (EXCL SC/MKTG)</th>
       <!-- SALES / INCOME -->
-      <th class="g-income col-num" title="Z Reading Gross from the Sales Report + Advance Payment + GC Sold">Z READING GROSS (INCL SC/MKTG)</th>
+      <th class="g-income col-num" title="Z Reading Gross from the Sales Report (already includes Advance Payment and GC Sold)">Z READING GROSS (INCL SC/MKTG)</th>
       <th class="g-income col-num">CASH FOR DEPO</th>
       <th class="g-income col-num">SALES OF THE DAY (SWIPE)</th>
       <th class="g-income col-num">PALAWAN/GCASH</th>
