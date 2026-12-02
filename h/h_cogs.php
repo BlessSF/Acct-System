@@ -51,7 +51,7 @@ try {
 $__es = __DIR__ . '/../lib/expense_sync.php';
 if (is_file($__es)) {
     require_once $__es;
-    try { expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement'); } catch (Throwable $e) {}
+    try { cogsSyncAll($pdo); } catch (Throwable $e) {}
 }
 
 // ── Filters ───────────────────────────────────────────────
@@ -126,13 +126,40 @@ function cogsMergeMonth(PDO $pdo, int $y, int $m): void {
     }
 }
 function cogsMonthState(PDO $pdo, int $y, int $m): array {
-    $q = $pdo->prepare("SELECT id, cogs_date, purc, cos FROM h_cogs WHERE store_name='H' AND cogs_year=? AND cogs_month=? ORDER BY cogs_date, id");
+    $q = $pdo->prepare("SELECT id, cogs_date, beg, purc, end_inv, cos FROM h_cogs WHERE store_name='H' AND cogs_year=? AND cogs_month=? ORDER BY cogs_date, id");
     $q->execute([$y, $m]);
     return $q->fetchAll(PDO::FETCH_ASSOC);
 }
 
+// ── BEG. chain (automatic) ───────────────────────────────────
+// BEG. of a COGS row = END. of the row before it: the Mid (15th) row's END. is the End-of-Month row's BEG.,
+// and last month's final END. is the first row's BEG. of this month. Runs on every load / save / live refresh,
+// so changing an END. updates every later BEG. (and COS) by itself. The very first row on record (nothing before
+// it) keeps the BEG. that was typed in.
+function cogsSyncBeg(PDO $pdo): void {
+    $rows = $pdo->query("SELECT id, cogs_date, cogs_year, cogs_month, beg, purc, end_inv, mktg_cost FROM h_cogs WHERE store_name='H' ORDER BY cogs_date, id")->fetchAll(PDO::FETCH_ASSOC);
+    $prev = null;
+    foreach ($rows as $r) {
+        if ($prev !== null) {
+            $gap = ((int)$r['cogs_year'] * 12 + (int)$r['cogs_month']) - ((int)$prev['cogs_year'] * 12 + (int)$prev['cogs_month']);
+            if ($gap <= 1 && round((float)$prev['end_inv'], 2) !== round((float)$r['beg'], 2)) {   // same month, or the month right before
+                $beg = round((float)$prev['end_inv'], 2);
+                $cos = round($beg + (float)$r['purc'] - (float)$r['end_inv'] - (float)$r['mktg_cost'], 2);
+                $pdo->prepare("UPDATE h_cogs SET beg=?, cos=? WHERE id=? AND store_name='H'")->execute([$beg, $cos, $r['id']]);
+                $r['beg'] = $beg;
+            }
+        }
+        $prev = $r;
+    }
+}
+// BEG. chain first, then PURC./COS from the Disbursement (so COS always uses the fresh BEG.)
+function cogsSyncAll(PDO $pdo): void {
+    try { cogsSyncBeg($pdo); } catch (Throwable $e) {}
+    if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement');
+}
+
 try { cogsMergeMonth($pdo, $fYear, $fMonth); } catch (Throwable $e) {}
-try { if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement'); } catch (Throwable $e) {}
+try { if (function_exists('expSyncCogsPurchases')) cogsSyncAll($pdo); } catch (Throwable $e) {}
 
 // ── AJAX: suggestion for a new row ───────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['ajax_suggest'])) {
@@ -144,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['ajax_suggest'])) {
 // ── AJAX: live state (PURC./COS follow the Disbursement) ─────
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['ajax_state'])) {
     header('Content-Type: application/json');
-    try { if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement'); } catch (Throwable $e) {}
+    try { if (function_exists('expSyncCogsPurchases')) cogsSyncAll($pdo); } catch (Throwable $e) {}
     echo json_encode(['ok'=>true, 'rows'=>cogsMonthState($pdo, $fYear, $fMonth)]); exit;
 }
 
@@ -185,7 +212,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             $outId = (int)$pdo->lastInsertId();
         }
         // re-split PURC. between the rows of the month (15th / last day) and refresh COS
-        try { if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement'); } catch (Throwable $e) {}
+        try { if (function_exists('expSyncCogsPurchases')) cogsSyncAll($pdo); } catch (Throwable $e) {}
         echo json_encode(['ok'=>true, 'id'=>$outId, 'rows'=>cogsMonthState($pdo, $yr, $mo)]);
     } catch (Throwable $e) {
         echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
@@ -606,7 +633,7 @@ include '../layout.php';
             <input type="date" class="date-input" value="<?= htmlspecialchars($r['cogs_date']) ?>"
                    readonly tabindex="-1" title="15th = Mid COGS · last day = End of Month COGS" style="pointer-events:none;opacity:.85">
           </td>
-          <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input" value="<?= number_format((float)$r['beg'],2) ?>"
+          <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input beg-auto-field" value="<?= number_format((float)$r['beg'],2) ?>"
                      placeholder="0.00" oninput="changed(this)" onblur="fmtBlur(this)" onfocus="this.select()" onkeydown="autoKey(this,event)"></td>
           <td title="Auto from Disbursement: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases (net of VAT, same as the Sum)"><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input purc-auto-field" value="<?= number_format((float)$r['purc'],2) ?>"
                      placeholder="0.00" readonly tabindex="-1" style="background:#f5f3ff;color:#6d28d9;font-weight:700"></td>
@@ -664,6 +691,8 @@ const CURR_YEAR  = <?= $fYear ?>;
 const MEI_TOTAL  = <?= $meiTotal ?>;
 // Previous month's Ending Inventory — auto-suggests BEG. on a new row
 const PREV_END_INV = <?= $prevEndInv ?>;
+// true when last month already has a COGS row → this month's first BEG. is automatic (= last month's END.)
+const PREV_HAS_ROW = <?= ($prevCogsEnd !== false) ? 'true' : 'false' ?>;
 // This month's Purchases total (from Disbursement Sum (Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases)) — auto-suggests PURC. on a new row
 const PURC_AUTO = <?= $purcNew ?>;
 const PURC_LEDGER = <?= $purcAuto ?>;
@@ -732,7 +761,8 @@ function addRow(kind) {
   document.getElementById('cogsBody').insertBefore(tr, after || null);
   fillSuggestion(tr);
   syncAddBtn();
-  tr.querySelector('.beg-auto-field').focus();
+  lockBegs();
+  const begIn = tr.querySelector('.beg-auto-field'); if (!begIn.readOnly) begIn.focus();
 }
 
 // numbers are shown with thousands separators (1,000.00) — parse them back before any maths
@@ -794,6 +824,7 @@ function applyState(rows) {
     const tr = document.querySelector(`#cogsBody tr[data-id="${r.id}"]`);
     if (!tr) return;
     const ins = tr.querySelectorAll('.cogs-input');
+    if (r.beg !== undefined && (ins[0].readOnly || document.activeElement !== ins[0])) ins[0].value = fmtN(r.beg);
     ins[1].value = fmtN(r.purc);
     ins[3].value = fmtN(r.cos);
   });
@@ -874,7 +905,17 @@ function totalsNow() {
   return {beg: first ? first.v : 0, purc, end: last ? last.v : 0, cos, mktg};
 }
 const fmtC = n => n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+// BEG. is automatic (= previous row's END. / last month's END.) → read-only; only the very first row on record is typed
+function lockBegs() {
+  Array.from(document.querySelectorAll('#cogsBody tr[data-id]')).forEach((tr, i) => {
+    const b = tr.querySelectorAll('.cogs-input')[0]; if (!b) return;
+    const lock = i > 0 || PREV_HAS_ROW;
+    b.readOnly = lock; b.tabIndex = lock ? -1 : 0;
+    if (lock) { b.style.background = '#eff6ff'; b.style.color = '#1d4ed8'; b.style.fontWeight = '700'; b.title = "Auto: previous row's END (or last month's END)"; }
+  });
+}
 function refreshFooter() {
+  lockBegs();
   const t = totalsNow();
   document.getElementById('foot_beg').textContent  = fmtC(t.beg);
   document.getElementById('foot_purc').textContent = fmtC(t.purc);
