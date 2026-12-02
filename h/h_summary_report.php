@@ -283,6 +283,11 @@ try {
         if (!isset($salesRows[$r['report_date']])) continue;     // only days that have a Sales Report
         $salesRows[$r['report_date']]['_' . $r['section'] . '_total'] = (float)$r['total'];
     }
+
+    // Z READING GROSS (INCL SC/MKTG) on this page = the Sales Report's Z Reading Gross + that day's ADVANCE PAYMENT
+    foreach ($salesRows as $d => $srr) {
+        $salesRows[$d]['_z_plus_advance'] = round((float)($srr['z_reading_gross'] ?? 0) + (float)($srr['_advance_payment_total'] ?? 0), 2);
+    }
 } catch (Throwable $ignored) {}
 
 // Map: Summary Report column => H Sales Report source column (or a
@@ -292,7 +297,7 @@ try {
 // Sales, and both Remarks — have no equivalent in h_sales_report and
 // stay manual entries, same as before.
 $SALES_MAP = [
-    'z_reading_gross'       => 'z_reading_gross',
+    'z_reading_gross'       => '_z_plus_advance',          // Sales Report Z Reading Gross + ADVANCE PAYMENT box total
     'cash_for_depo'         => 'coh',
     'sales_of_day_swipe'    => 'maya_swipe',
     'palawan_gcash'         => 'gcash',
@@ -576,7 +581,7 @@ include '../layout.php';
       <th class="g-calc col-num">GROSS SALES EXCL MKTG</th>
       <th class="g-calc col-num">STORE GROSS (EXCL SC/MKTG)</th>
       <!-- SALES / INCOME -->
-      <th class="g-income col-num">Z READING GROSS (INCL SC/MKTG)</th>
+      <th class="g-income col-num" title="Z Reading Gross from the Sales Report + Advance Payment">Z READING GROSS (INCL SC/MKTG)</th>
       <th class="g-income col-num">CASH FOR DEPO</th>
       <th class="g-income col-num">SALES OF THE DAY (SWIPE)</th>
       <th class="g-income col-num">PALAWAN/GCASH</th>
