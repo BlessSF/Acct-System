@@ -267,18 +267,27 @@ const EXP_SYNC_DEFAULTS = EXP_SYNC_H_DEFAULTS;
  * Every month that already has a COGS row is refreshed too, which covers an entry
  * whose date was moved to another month or that was deleted.
  */
+// Which COGS Monitoring "BILLING TO COMMI (COGS)" column feeds the STELLA line for a month:
+// 'rhea' (default) or 'kitchen'. Saved per month in stella_cogs_monitoring_set (changed by the buttons).
+function stellaCommiSource(PDO $pdo, int $y, int $m): string {
+    try {
+        $q = $pdo->prepare("SELECT commi_source FROM stella_cogs_monitoring_set WHERE ym=?");
+        $q->execute([sprintf('%04d-%02d', $y, $m)]);
+        if ($q->fetchColumn() === 'kitchen') return 'kitchen';
+    } catch (Throwable $e) {}
+    return 'rhea';
+}
+
 // Permanent "Purchases by Commi" line that is read live from another page (not typed):
-//   stella_cogs → STELLA = month total of COGS Monitoring's "STELLA KITCHEN COPY – BILLING TO COMMI (COGS)"
+//   stella_cogs -> STELLA = month total of COGS Monitoring's BILLING TO COMMI (COGS) column,
+//   RHEA COPY (default) or STELLA KITCHEN COPY, whichever is selected for that month.
 function expCommiAutoTotal(PDO $pdo, string $cogsTable, int $y, int $m): float {
-    $map = [
-        'stella_cogs' => ['stella_cogs_monitoring', 'sm_kitchen_copy', 'Stella'],
-    ];
-    if (!isset($map[$cogsTable])) return 0.0;
-    [$tbl, $col, $store] = $map[$cogsTable];
+    if ($cogsTable !== 'stella_cogs') return 0.0;
+    $col = (stellaCommiSource($pdo, $y, $m) === 'kitchen') ? 'sm_kitchen_copy' : 'rhea_copy';
     try {
         $from = sprintf('%04d-%02d-01', $y, $m);
-        $q = $pdo->prepare("SELECT COALESCE(SUM(`$col`),0) FROM `$tbl` WHERE store_name=? AND entry_date BETWEEN ? AND ?");
-        $q->execute([$store, $from, date('Y-m-t', strtotime($from))]);
+        $q = $pdo->prepare("SELECT COALESCE(SUM(`$col`),0) FROM `stella_cogs_monitoring` WHERE store_name=? AND entry_date BETWEEN ? AND ?");
+        $q->execute(['Stella', $from, date('Y-m-t', strtotime($from))]);
         return round((float)$q->fetchColumn(), 2);
     } catch (Throwable $e) { return 0.0; }
 }
