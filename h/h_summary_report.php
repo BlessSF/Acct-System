@@ -89,7 +89,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
     ];
     $txtCols = ['remarks','remarks2'];
 
-    $data = ['store_name' => 'H', 'report_date' => $reportDate];
+    // The extra CARWASH row (below the last day) is stored under its own store_name
+    // so it never collides with the normal 'H' row of that date.
+    $data = ['store_name' => !empty($_POST['carwash']) ? 'H_CARWASH' : 'H', 'report_date' => $reportDate];
     foreach ($numCols as $f) $data[$f] = (float)($_POST[$f] ?? 0);
     foreach ($txtCols as $f) $data[$f] = trim($_POST[$f] ?? '');
     $data['saved_by'] = $user['name'];
@@ -221,6 +223,20 @@ if (isset($_GET['export_csv'])) {
         }
         $xlsx->row($line);
     }
+    // Extra CARWASH row (sits above TOTAL, included in the totals)
+    $cwExp = null;
+    try {
+        $cwq = $pdo->prepare("SELECT * FROM h_report_entries WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
+        $cwq->execute([sprintf('%04d-%02d-%02d', $csvYear, $csvMonth, cal_days_in_month(CAL_GREGORIAN, $csvMonth, $csvYear))]);
+        $cwExp = $cwq->fetch() ?: null;
+    } catch (Throwable $ignored) {}
+    $cwLine = [];
+    foreach (array_keys($csvCols) as $key) {
+        if ($key === 'report_date') { $cwLine[] = 'CARWASH'; }
+        elseif (in_array($key, ['remarks','remarks2'])) { $cwLine[] = $cwExp[$key] ?? ''; }
+        else { $val = (float)($cwExp[$key] ?? 0); $cwLine[] = $val != 0 ? number_format($val, 2, '.', '') : ''; $totals[$key] += $val; }
+    }
+    $xlsx->row($cwLine);
     $totalLine = ['TOTAL'];
     foreach (array_keys($csvCols) as $key) {
         if ($key === 'report_date') continue;
@@ -252,6 +268,15 @@ try {
     $stmt = $pdo->prepare("SELECT * FROM h_report_entries WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=?");
     $stmt->execute([$fYear, $fMonth]);
     foreach ($stmt->fetchAll() as $r) $savedRows[$r['report_date']] = $r;
+} catch (Throwable $ignored) {}
+
+// Extra CARWASH row (inputable, sits above TOTAL). Stored on the month's last day under store_name 'H_CARWASH'.
+$cwDate = sprintf('%04d-%02d-%02d', $fYear, $fMonth, $daysInMonth);
+$cwRow  = null;
+try {
+    $cwStmt = $pdo->prepare("SELECT * FROM h_report_entries WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
+    $cwStmt->execute([$cwDate]);
+    $cwRow = $cwStmt->fetch() ?: null;
 } catch (Throwable $ignored) {}
 
 // ── Pull fallback data from the H Sales Report for dates that don't    ──
@@ -468,6 +493,7 @@ include '../layout.php';
 
 /* ── Body rows ── */
 .sr-table tbody tr { border-bottom: 1px solid #e8eaed; transition: background .1s; }
+.sr-table tbody tr.cw-row td { border-top: 2px solid #9ca3af; background-image: linear-gradient(rgba(37,99,235,.05),rgba(37,99,235,.05)); }
 .sr-table tbody tr:hover td { filter: brightness(.97); }
 .sr-table td { border: 1px solid #e8eaed; padding: 0; vertical-align: middle; }
 
@@ -655,15 +681,16 @@ include '../layout.php';
   </thead>
 
   <tbody>
-  <?php foreach ($allDays as $ds):
-    $dayN  = (int)date('j', strtotime($ds));
-    $dayNm = date('D', strtotime($ds));
-    $row   = $savedRows[$ds] ?? null;
+  <?php foreach (array_merge($allDays, ['CARWASH']) as $ds):
+    $isCW  = ($ds === 'CARWASH');
+    $dayN  = $isCW ? 0 : (int)date('j', strtotime($ds));
+    $dayNm = $isCW ? '' : date('D', strtotime($ds));
+    $row   = $isCW ? $cwRow : ($savedRows[$ds] ?? null);
     $saved = $row !== null;
-    $sr    = $salesRows[$ds] ?? null;
+    $sr    = $isCW ? null : ($salesRows[$ds] ?? null);
     $hasSR = $sr !== null;          // H Sales Report has data for this date
     $fromSR= $hasSR && !$saved;     // used only for the status dot
-    $rid   = 'r' . str_replace('-', '', $ds);
+    $rid   = $isCW ? 'rCARWASH' : 'r' . str_replace('-', '', $ds);
     // Sales-Report-mapped fields ALWAYS mirror the Sales Report (source of
     // truth) when it has data for the date. NEVER_LOCK fields stay editable,
     // using the Sales Report figure only as a starting default when nothing's
@@ -688,10 +715,10 @@ include '../layout.php';
     $cls   = fn($k) => $isSR($k) ? 'sri calc' : 'sri';
     $attrs = fn($k) => $isSR($k) ? 'readonly tabindex="-1"' : 'oninput="changed(this)"';
   ?>
-  <tr id="<?=$rid?>" data-date="<?=$ds?>" data-saved="<?=$saved?1:0?>" data-fromsr="<?=$hasSR?1:0?>">
+  <tr id="<?=$rid?>" data-date="<?=$isCW ? $cwDate : $ds?>"<?=$isCW ? ' data-carwash="1" class="cw-row"' : ''?> data-saved="<?=$saved?1:0?>" data-fromsr="<?=$hasSR?1:0?>">
     <td class="td-date">
-      <?=$dayN?>-<?=date('M',strtotime($ds))?> <small style="color:var(--subtext);font-size:.6rem"><?=$dayNm?></small>
-      <span class="sdot <?=$saved?'ok':($fromSR?'auto':'new')?>" id="dot_<?=$rid?>" title="<?=$fromSR?'Auto-filled from H Sales Report — saves automatically':''?>"></span>
+      <?php if ($isCW): ?><strong>CARWASH</strong><?php else: ?><?=$dayN?>-<?=date('M',strtotime($ds))?> <small style="color:var(--subtext);font-size:.6rem"><?=$dayNm?></small><?php endif; ?>
+      <span class="sdot <?=$saved?'ok':($fromSR?'auto':'new')?>" id="dot_<?=$rid?>" title="<?=$isCW?'Carwash — type amounts, saves automatically':($fromSR?'Auto-filled from H Sales Report — saves automatically':'')?>"></span>
     </td>
 
     <!-- AUTO-CALC SALES -->
@@ -984,6 +1011,7 @@ async function saveRow(rid, ds) {
   const fd = new FormData();
   fd.append('ajax_save', '1');
   fd.append('report_date', ds);
+  if (trr.dataset.carwash === '1') fd.append('carwash', '1');
 
   COLS.forEach(function(col) {
     const el = document.querySelector(`#${rid} [data-col="${col}"]`);
