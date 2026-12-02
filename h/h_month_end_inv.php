@@ -27,12 +27,19 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `h_month_end_inv` (
     `unit`          varchar(20) NOT NULL DEFAULT 'BOTTLE',
     `supplier_cost` decimal(12,2) NOT NULL DEFAULT 0.00,
     `end_inv_num`   decimal(12,4) NOT NULL DEFAULT 0.0000,
-    `total_amount`  decimal(12,2) NOT NULL DEFAULT 0.00,
+    `total_amount`  decimal(14,6) NOT NULL DEFAULT 0.000000,
     `saved_by`      varchar(100) DEFAULT NULL,
     `created_at`    timestamp NOT NULL DEFAULT current_timestamp(),
     `updated_at`    timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
     PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+// ── One-time upgrade: keep line totals at full precision (like Excel) so category / grand totals
+//    match the workbook. Rounding every line to 2 decimals BEFORE adding them up drifts by a few centavos.
+try {
+    $__sc = $pdo->query("SELECT NUMERIC_SCALE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='h_month_end_inv' AND COLUMN_NAME='total_amount'")->fetchColumn();
+    if ($__sc !== false && (int)$__sc < 6) $pdo->exec("ALTER TABLE `h_month_end_inv` MODIFY `total_amount` decimal(14,6) NOT NULL DEFAULT 0.000000");
+} catch (Throwable $e) { /* leave as-is; page still works at 2 decimals */ }
 
 // ── Sections (custom categories) table ─────────────────────
 $pdo->exec("CREATE TABLE IF NOT EXISTS `h_categories` (
@@ -125,7 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $unit       = trim($_POST['unit']         ?? 'BOTTLE');
         $suppCost   = (float)($_POST['supplier_cost'] ?? 0);
         $endInvNum  = (float)($_POST['end_inv_num']   ?? 0);
-        $total      = round($suppCost * $endInvNum, 2);
+        $total      = round($suppCost * $endInvNum, 6);
 
         $yr = (int)date('Y', strtotime($lastDay));
         $mo = (int)date('n', strtotime($lastDay));
@@ -249,7 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_duplicate_day'])
             foreach ($srcRows as $r) {
                 $endInv   = $copyQty ? (float)$r['end_inv_num'] : 0;
                 $suppCost = (float)$r['supplier_cost'];
-                $total    = $copyQty ? round($suppCost * $endInv, 2) : 0;
+                $total    = $copyQty ? round($suppCost * $endInv, 6) : 0;
                 $insStmt->execute([$tDate,$yr,$mo,$r['category'],$r['sort_order'],$r['item_desc'],$r['unit'],$suppCost,$endInv,$total,$user['name']]);
             }
             $summary['copied'][] = $tDate;
@@ -380,10 +387,10 @@ function impParse(array $grid, string $defaultSection): array {
             }
             $first = false;
             $c = impNum($cost); $q = impNum($qty); $t = impNum($tot);
-            if ($q !== null) { $c = $c ?? 0.0; $t = round($c * $q, 2); }
+            if ($q !== null) { $c = $c ?? 0.0; $t = round($c * $q, 6); }
             elseif ($t !== null && $t > 0) {
                 if ($c !== null && $c > 0) $q = round($t / $c, 4); else { $c = $t; $q = 1.0; }
-                $t = round($t, 2);
+                $t = round($t, 6);
             } else { $c = $c ?? 0.0; $q = 0.0; $t = 0.0; }
             $items[] = ['section' => $section, 'desc' => substr($desc, 0, 200), 'unit' => impUnit($unit),
                         'cost' => round($c, 2), 'qty' => round($q, 4), 'total' => $t];
@@ -1089,7 +1096,8 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
         </div>
         <div class="inv-cell">
           <input type="number" step="0.01" class="inv-input total-input"
-                 value="<?= ((float)$r['total_amount'] == 0) ? '' : $r['total_amount'] ?>" placeholder="0.00" readonly tabindex="-1">
+                 data-exact="<?= (float)$r['total_amount'] ?>"
+                 value="<?= ((float)$r['total_amount'] == 0) ? '' : number_format((float)$r['total_amount'],2,'.','') ?>" placeholder="0.00" readonly tabindex="-1">
         </div>
         <div class="inv-cell inv-action-cell">
           <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
@@ -1281,14 +1289,18 @@ const UNITS     = <?= json_encode($UNITS) ?>;
 const UNIT_OPTS = UNITS.map(u => `<option value="${u}">${u}</option>`).join('');
 
 function gv(el) { return parseFloat(el?.value) || 0; }
+// exact (unrounded) line total — sums use this so totals match Excel; the box itself only shows 2 decimals
+function tv(el) { const x = parseFloat(el?.dataset?.exact); return isNaN(x) ? gv(el) : x; }
 
 function calcTotal(el) {
   const row  = el.closest('.inv-row');
   const inputs = row.querySelectorAll('.num-input');
   const cost = gv(inputs[0]);
   const qty  = gv(inputs[1]);
-  const tot  = Math.round(cost * qty * 100) / 100;
-  row.querySelector('.total-input').value = tot.toFixed(2);
+  const tot  = cost * qty;
+  const tin  = row.querySelector('.total-input');
+  tin.dataset.exact = tot;
+  tin.value = tot.toFixed(2);
   refreshCatTotal(parseInt(row.dataset.cat));
 }
 
@@ -1300,7 +1312,7 @@ function markChanged(el) {
 function refreshCatTotal(catIdx) {
   let sum = 0;
   document.querySelectorAll(`#tbody_${catIdx} .inv-row[data-id]`).forEach(row => {
-    sum += gv(row.querySelector('.total-input'));
+    sum += tv(row.querySelector('.total-input'));
   });
   const fmt = n => n === 0 ? '—' : n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   const el = document.getElementById(`cat_total_${catIdx}`);
@@ -1406,7 +1418,7 @@ function filterCategory(catIdx) {
 
 function refreshGrandTotal() {
   let grand = 0;
-  document.querySelectorAll('.total-input').forEach(el => { grand += gv(el); });
+  document.querySelectorAll('.total-input').forEach(el => { grand += tv(el); });
   const fmt = n => n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
   const el = document.getElementById('grand_total_display');
   if (el) el.textContent = fmt(grand);
@@ -1495,7 +1507,7 @@ async function saveRow(btn, catName, catIdx) {
     if (json.ok) {
       row.dataset.id = json.id;
       // Update total from server
-      row.querySelector('.total-input').value = parseFloat(json.total).toFixed(2);
+      { const tin = row.querySelector('.total-input'); tin.dataset.exact = parseFloat(json.total); tin.value = parseFloat(json.total).toFixed(2); }
       refreshCatTotal(catIdx);
       status.textContent = '✓';
       status.style.color = 'var(--accent)';
