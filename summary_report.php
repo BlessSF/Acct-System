@@ -16,6 +16,31 @@ try {
     }
 } catch (Throwable $ignored) {}
 
+// Days on which the Booky is NOT taken off STORE GROSS (set with the "Booky exclusions" button).
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `summary_report_flags` (
+        `store_name`  varchar(50) NOT NULL,
+        `report_date` date NOT NULL,
+        `skip_booky`  tinyint(1) NOT NULL DEFAULT 0,
+        `updated_by`  varchar(100) DEFAULT NULL,
+        PRIMARY KEY (`store_name`,`report_date`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+} catch (Throwable $ignored) {}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_booky_flag'])) {
+    header('Content-Type: application/json');
+    $store = isBranch() ? currentBranch() : trim($_POST['store_name'] ?? '');
+    $date  = $_POST['report_date'] ?? '';
+    $skip  = !empty($_POST['skip']) ? 1 : 0;
+    if (!$store || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) { echo json_encode(['ok' => false, 'msg' => 'Bad date.']); exit; }
+    try {
+        if ($skip) $pdo->prepare("INSERT INTO summary_report_flags (store_name,report_date,skip_booky,updated_by) VALUES (?,?,1,?) ON DUPLICATE KEY UPDATE skip_booky=1, updated_by=VALUES(updated_by)")->execute([$store, $date, $user['name']]);
+        else       $pdo->prepare("DELETE FROM summary_report_flags WHERE store_name=? AND report_date=?")->execute([$store, $date]);
+        echo json_encode(['ok' => true]);
+    } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => $e->getMessage()]); }
+    exit;
+}
+
 // ── Handle AJAX save (per-row) ────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
     header('Content-Type: application/json');
@@ -224,6 +249,13 @@ $stmt->execute([$fStore, $fYear, $fMonth]);
 $savedRows = [];
 foreach ($stmt->fetchAll() as $r) $savedRows[$r['report_date']] = $r;
 
+$bookySkip = [];
+try {
+    $fl = $pdo->prepare("SELECT report_date FROM summary_report_flags WHERE store_name=? AND skip_booky=1 AND YEAR(report_date)=? AND MONTH(report_date)=?");
+    $fl->execute([$fStore, $fYear, $fMonth]);
+    foreach ($fl->fetchAll(PDO::FETCH_COLUMN) as $d) $bookySkip[$d] = 1;
+} catch (Throwable $ignored) {}
+
 // ── Pull fallback data from the Stella Sales Report for dates that      ──
 // don't have a manually-saved summary row yet. Mirrors the same pattern
 // dois/dois_summary_report.php uses against dois_sales_report — Stella-only,
@@ -412,7 +444,35 @@ include 'layout.php';
     <?php endfor; ?>
   </select>
   <a id="csvDownloadBtn" href="#" class="btn btn-ghost btn-sm" style="color:var(--accent3);border-color:rgba(251,191,36,.25);background:rgba(251,191,36,.06)" onclick="downloadCSV(event)">⬇ Download CSV</a>
+  <button type="button" id="bkBtn" class="btn btn-ghost btn-sm" style="color:#b45309;border-color:rgba(180,83,9,.3);background:rgba(251,191,36,.10)" onclick="toggleBookyPanel(event)" title="Pick the days where the Booky is NOT deducted from Store Gross">🚫 Booky exclusions <span id="bkCount"></span></button>
 </form>
+
+<!-- Booky exclusions panel -->
+<div id="bkPanel" class="bk-panel" hidden>
+  <div class="bk-head"><b>Days where Booky is NOT deducted from Store Gross</b>
+    <button type="button" class="bk-x" onclick="toggleBookyPanel()" aria-label="Close">✕</button></div>
+  <div class="bk-sub">Normal rule: Store Gross = Total Sales − Tips Gift Cert − Marketing Pull-Out − Booky.
+    Tap a day to leave the Booky out of the deduction for <b>that day only</b> (like the Excel rows that were edited by hand). Tap again to turn it back on.
+    Days with a Booky amount show it under the date.</div>
+  <div class="bk-grid" id="bkGrid"></div>
+  <div class="bk-foot"><span id="bkMsg"></span></div>
+</div>
+<style>
+.bk-panel { background:#fff; border:1px solid #fcd34d; border-radius:12px; padding:12px 14px; margin:8px 0 10px; max-width:760px; box-shadow:0 6px 20px rgba(0,0,0,.08); }
+.bk-panel[hidden] { display:none; }
+.bk-head { display:flex; justify-content:space-between; align-items:center; font-size:.82rem; }
+.bk-x { background:none; border:0; cursor:pointer; font-size:.9rem; color:#6b7280; }
+.bk-sub { font-size:.7rem; color:#6b7280; margin:4px 0 10px; line-height:1.5; }
+.bk-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:6px; }
+.bk-chip { border:1px solid #d1d5db; border-radius:9px; background:#f9fafb; padding:6px 4px; text-align:center; cursor:pointer; font-family:var(--font-m); font-size:.72rem; line-height:1.25; user-select:none; }
+.bk-chip small { display:block; font-size:.6rem; color:#6b7280; min-height:.8rem; }
+.bk-chip.has { border-color:#fcd34d; background:#fffbeb; }
+.bk-chip.on { background:#b45309; border-color:#b45309; color:#fff; font-weight:800; }
+.bk-chip.on small { color:#fde68a; }
+.bk-foot { font-size:.68rem; color:#047857; margin-top:8px; min-height:1rem; }
+td.td-date.bk-skip { box-shadow: inset 3px 0 0 #b45309; }
+td.td-date.bk-skip::after { content:'no Booky'; display:block; font-size:.52rem; color:#b45309; font-weight:800; letter-spacing:.03em; }
+</style>
 
 <!-- Legend -->
 <div class="sr-leg">
@@ -580,6 +640,7 @@ include 'layout.php';
 
 <script>
 const STORE = <?=json_encode($fStore)?>;
+const BOOKY_SKIP = <?= json_encode((object)$bookySkip) ?>;   // { 'YYYY-MM-DD': 1 } days where Booky is not deducted from Store Gross
 
 // Stella: offset the second sticky header row by the group row's real height
 (function(){
@@ -693,7 +754,10 @@ function recalc(rid) {
 
   // STORE GROSS = TOTAL SALES − TIPS GIFT CERT − MARKETING PULL-OUT − BOOKY   (Excel: =G29-C29-E29-D29)
   // (mkt is only filled for Stella; other branches keep Total Sales − Tips − Booky)
-  const sg = gv(rid,'total_sales') - gv(rid,'tips_gift_cert') - mkt - gv(rid,'booky_fees_income');
+  //   Days switched on in "Booky exclusions" leave the Booky out of the deduction.
+  const rowEl = document.getElementById(rid);
+  const bookyDed = (rowEl && BOOKY_SKIP[rowEl.dataset.date]) ? 0 : gv(rid,'booky_fees_income');
+  const sg = gv(rid,'total_sales') - gv(rid,'tips_gift_cert') - mkt - bookyDed;
   sv(rid,'store_gross', sg);
 
   // TOTAL DEDUCTIONS = SALES OF THE DAY (SWIPE) + UNPAID + PAID + ADVANCE + GRAB + GCASH + BANK TRANS
@@ -931,8 +995,51 @@ async function saveQuota() {
 <?php endif; ?>
 
 // ── Init on load ──────────────────────────────────────────
+
+// ── Booky exclusions (per-day switch for the STORE GROSS formula) ──
+function bookyMarkRows() {
+  document.querySelectorAll('#srt tbody tr').forEach(function (tr) {
+    const td = tr.querySelector('td.td-date'); if (td) td.classList.toggle('bk-skip', !!BOOKY_SKIP[tr.dataset.date]);
+  });
+  const n = Object.keys(BOOKY_SKIP).length, c = document.getElementById('bkCount');
+  if (c) c.textContent = n ? '(' + n + ')' : '';
+}
+function bookyBuildGrid() {
+  const g = document.getElementById('bkGrid'); if (!g) return;
+  g.innerHTML = '';
+  document.querySelectorAll('#srt tbody tr').forEach(function (tr) {
+    const ds = tr.dataset.date, rid = tr.id, amt = gv(rid, 'booky_fees_income');
+    const b = document.createElement('div');
+    b.className = 'bk-chip' + (amt ? ' has' : '') + (BOOKY_SKIP[ds] ? ' on' : '');
+    b.innerHTML = parseInt(ds.slice(8), 10) + '<small>' + (amt ? fmt2(amt) : '') + '</small>';
+    b.title = ds + (amt ? ' · Booky ' + fmt2(amt) : ' · no Booky entered');
+    b.onclick = function () { bookyToggle(ds, rid, b); };
+    g.appendChild(b);
+  });
+}
+async function bookyToggle(ds, rid, chip) {
+  const on = !BOOKY_SKIP[ds];
+  const msg = document.getElementById('bkMsg'); msg.style.color = '#047857'; msg.textContent = 'Saving…';
+  const fd = new FormData(); fd.append('ajax_booky_flag', '1'); fd.append('store_name', STORE); fd.append('report_date', ds); fd.append('skip', on ? '1' : '0');
+  try {
+    const j = await (await fetch('summary_report.php', {method: 'POST', body: fd})).json();
+    if (!j.ok) { msg.style.color = '#b91c1c'; msg.textContent = j.msg || 'Could not save.'; return; }
+    if (on) BOOKY_SKIP[ds] = 1; else delete BOOKY_SKIP[ds];
+    chip.classList.toggle('on', on);
+    recalc(rid); recalcTotals(); bookyMarkRows();
+    saveRow(rid, ds);                       // store the new Store Gross / Short-Over for that day
+    msg.textContent = parseInt(ds.slice(8), 10) + ' ' + (on ? '→ Booky NOT deducted that day' : '→ Booky deducted again') + ' ✓';
+  } catch (e) { msg.style.color = '#b91c1c'; msg.textContent = 'Network error.'; }
+}
+function toggleBookyPanel(e) {
+  if (e) e.preventDefault();
+  const p = document.getElementById('bkPanel'); p.hidden = !p.hidden;
+  if (!p.hidden) { bookyBuildGrid(); document.getElementById('bkMsg').textContent = ''; }
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('#srt tbody tr').forEach(r=>recalc(r.id));
+  bookyMarkRows();
   recalcTotals();
   if(typeof recalcSummary === 'function') recalcSummary();
   // rows filled from the Sales Report but never saved → save them automatically (staggered)
