@@ -28,7 +28,7 @@ $year  = (int)($_GET['year']  ?? date('Y'));
 $month = (int)($_GET['month'] ?? date('n'));
 if ($year  < 2000 || $year  > 2100) $year  = (int)date('Y');
 if ($month < 1    || $month > 12)   $month = (int)date('n');
-$basis   = (($_GET['basis'] ?? 'gross') === 'net') ? 'net' : 'gross';      // gross = what the FS sheet uses for October
+$basis   = (($_GET['basis'] ?? 'net') === 'gross') ? 'gross' : 'net';      // net = Copy of SUM (Nov onward uses the NET OF VAT column); gross = how October was done
 $compare = !isset($_GET['year']) ? true : (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
 $prevY = $month === 1 ? $year - 1 : $year;
 $prevM = $month === 1 ? 12 : $month - 1;
@@ -76,7 +76,7 @@ $FS_LINES = [
     'lpg'                => ['LPG',                               ['Solane']],
     'rent'               => ['Rent',                              ['Rent']],
     'water_elec'         => ['Water and Electricity',             ['Water', 'Light', 'Telephone, Light & Water']],
-    'drinking_water'     => ['Drinking Water',                    ['Drinking Water']],
+    'drinking_water'     => ['Drinking Water',                    ['Drinking Water', 'Others']],   // Excel FS: ='Copy of SUM'!E52 (Others)
     'pest'               => ['Pest Control, Bio Aug.',            ['Pest Control', 'Bio Augmentation']],
     'common_area'        => ['Common Area Charges',               ['CUSA']],
     'exhaust'            => ['Exhaust Cleaning',                  ['Exhaust Cleaning']],
@@ -97,7 +97,7 @@ $FS_LINES = [
     'management'         => ['Management Fees',                   ['Management Fees']],
     'amortization'       => ['Amortization',                      ['Amortization']],
     'admin_shares'       => ['ADMIN Shares',                      ['Admin Salary Share']],
-    'misc'               => ['Miscellaneous Expense',             ['Miscellaneous', 'Others']],
+    'misc'               => ['Miscellaneous Expense',             ['Miscellaneous']],              // Excel FS: ='Copy of SUM'!E19
     'roi_sound'          => ['ROI (SOUND AND CCTV SYSTEM)',       ['ROI']],
 ];
 const IS_VAR_KEYS   = ['equipment_supplies', 'depreciation', 'transport_fuel', 'lpg'];
@@ -138,7 +138,7 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
     $L = []; $cnt = [];
     foreach ($FS_LINES as $key => [$label, $titles]) { [$L[$key], $cnt[$key]] = $take($titles); }
     // Sales Discount = the Discount total of the H Summary Report (same days/priority as Net Sales).
-    // (Disbursement entries titled "Sales Discounts", if any, are NOT added — they would double count — and show in the check box.)
+    // (Overridden below by the Disbursement "Sales Discounts" title when it has entries — same as the Excel FS.)
     $L['sales_discount'] = 0.0; $cnt['sales_discount'] = 0;
     try {
         $disc = [];
@@ -148,13 +148,31 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
         $st = $pdo->prepare("SELECT report_date, discount FROM `h_sales_report` WHERE store_name='H' AND YEAR(report_date)=? AND MONTH(report_date)=?");
         $st->execute([$y, $m]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $disc[$r['report_date']] = (float)$r['discount'];
-        $L['sales_discount'] = round(array_sum($disc), 2); $cnt['sales_discount'] = count(array_filter($disc));
+        // Extra CARWASH row of the Summary (below the last day)
+        $cwq = $pdo->prepare("SELECT discount FROM `h_report_entries` WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
+        $cwq->execute([sprintf('%04d-%02d-%02d', $y, $m, cal_days_in_month(CAL_GREGORIAN, $m, $y))]);
+        $cwDisc = (float)($cwq->fetchColumn() ?: 0);
+        $L['sales_discount'] = round(array_sum($disc) + $cwDisc, 2); $cnt['sales_discount'] = count(array_filter($disc)) + ($cwDisc != 0 ? 1 : 0);
     } catch (Throwable $e) {}
+    // Excel FS: Sales Discount = 'Copy of SUM'!E46 = the "Sales Discounts" account title of the Disbursement.
+    // When the Disbursement has such entries for the month they are used (like the Excel); otherwise the Summary discount above stays.
+    $sdKey = $norm('Sales Discounts');
+    if (isset($sums[$sdKey]) && abs($sums[$sdKey]['v']) > 0.004) {
+        $L['sales_discount'] = round($sums[$sdKey]['v'], 2); $cnt['sales_discount'] = $sums[$sdKey]['c']; $used[$sdKey] = true;
+    }
     [$purch, $purchCnt] = $take($OTHER_TITLE_GROUPS['Purchases (in COGS)']);
 
     // Net Sales (auto) = Store Gross total of the H Summary Report
     $L['net_sales_auto'] = 0.0;
     try { $L['net_sales_auto'] = round(array_sum(hStoreGrossByDate($pdo, $y, $m)), 2); } catch (Throwable $e) {}
+    // + the extra CARWASH row of the Summary:  Z Reading + Discount − SC for Depo − Marketing Pull Out
+    try {
+        $cwq = $pdo->prepare("SELECT z_reading_gross, discount, sc_for_depo, marketing_pull_out FROM `h_report_entries` WHERE store_name='H_CARWASH' AND report_date=? LIMIT 1");
+        $cwq->execute([sprintf('%04d-%02d-%02d', $y, $m, cal_days_in_month(CAL_GREGORIAN, $m, $y))]);
+        if ($cw = $cwq->fetch(PDO::FETCH_ASSOC)) {
+            $L['net_sales_auto'] = round($L['net_sales_auto'] + (float)$cw['z_reading_gross'] + (float)$cw['discount'] - (float)$cw['sc_for_depo'] - (float)$cw['marketing_pull_out'], 2);
+        }
+    } catch (Throwable $e) {}
 
     // Cost of Sales from the H COGS page
     $L['cogs'] = 0.0; $cogsRows = 0;
@@ -311,9 +329,9 @@ include '../layout.php';
       <option value="<?= $y ?>" <?= $y === $year ? 'selected' : '' ?>><?= $y ?></option>
       <?php endfor; ?>
     </select>
-    <select name="basis" class="form-control" style="max-width:170px" onchange="this.form.submit()" title="The FS sheet uses Gross for October">
+    <select name="basis" class="form-control" style="max-width:170px" onchange="this.form.submit()" title="Copy of SUM / H Sum use Net of VAT (October was Gross)">
+      <option value="net"   <?= $basis === 'net'   ? 'selected' : '' ?>>Amount: Net of VAT (as H Sum)</option>
       <option value="gross" <?= $basis === 'gross' ? 'selected' : '' ?>>Amount: Gross</option>
-      <option value="net"   <?= $basis === 'net'   ? 'selected' : '' ?>>Amount: Net of VAT</option>
     </select>
     <label style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext);display:flex;align-items:center;gap:6px;cursor:pointer">
       <input type="checkbox" name="compare" value="1" <?= $compare ? 'checked' : '' ?> onchange="this.form.submit()"> Show previous month
