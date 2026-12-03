@@ -933,6 +933,13 @@ body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-main { grid-area:ma
 @media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:1fr !important; grid-template-areas:"sum" "main" "cash"; } }
 body.page-h_carwash_sales_report.sr2 .cw-main-grid > .sr-wrap { height:min(calc(100vh - 104px), 760px); }
 @media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid > .sr-wrap { height:auto; } }
+/* Cash Breakdown sits directly below the Summary Report (left column) */
+body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:372px minmax(0,1fr) !important; grid-template-areas:"left main" !important; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-left { grid-area:left; min-width:0; display:flex; flex-direction:column; gap:16px; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-main { grid-area:main; }
+body.page-h_carwash_sales_report.sr2 .cw-col-left > .cw-col-sum { position:static !important; width:100% !important; flex:none; }
+body.page-h_carwash_sales_report.sr2 .cw-col-left > .cw-col-cash { width:100%; }
+@media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:1fr !important; grid-template-areas:"left" "main" !important; } }
 body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls { margin:0 !important; }
 body.page-h_carwash_sales_report.sr2 .sr2-bar button[onclick="saveAll()"] { display:none !important; }
 /* cards (Cash breakdown / Transactions / Marketing) */
@@ -1085,6 +1092,7 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
 <!-- ══════════════════════════════════════════════════════════
      LEFT COLUMN: Summary Report (top, no scrolling)
 ════════════════════════════════════════════════════════════ -->
+<div class="cw-col-left">
 <div class="sr-wrap cw-col-sum">
 <div class="sr-card">
 <div class="sr2-sumhead"><span>Summary report</span><span><?= date('D, M j, Y', strtotime($fDate)) ?></span></div>
@@ -1162,7 +1170,7 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
 </div>
 </div>
 
-<!-- ══ MIDDLE COLUMN: Cash Breakdown (right beside the Summary Report) ══ -->
+<!-- ══ Cash Breakdown (directly below the Summary Report) ══ -->
 <div class="cw-col-cash">
 
   <div class="sr-section sr2-dine">
@@ -1196,6 +1204,8 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
 
 
 </div>
+
+</div><!-- /.cw-col-left -->
 
 <!-- ══════════════════════════════════════════════════════════
      RIGHT COLUMN: Transactions + Expenses/Unpaids/Marketing
