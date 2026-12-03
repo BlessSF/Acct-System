@@ -987,6 +987,16 @@ body.page-h_carwash_sales_report.sr2 #tx-table .btn-del-row { width:20px; height
 /* total row: bold with a heavier top rule */
 body.page-h_carwash_sales_report.sr2 #tx-table tfoot td { border:1px solid var(--xl-grid) !important; border-top:2px solid var(--ink) !important; background:var(--xl-head) !important; color:var(--ink) !important; font:800 .85rem var(--m) !important; padding:7px 8px !important; text-align:right !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table tfoot td.total-label { text-align:left !important; letter-spacing:.14em; font-family:var(--f) !important; }
+/* Services cell: input + visible ▾ button, and the suggestion list */
+body.page-h_carwash_sales_report.sr2 #tx-table td:nth-child(3) .tx-service { padding-right:28px !important; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-arrow { position:absolute; right:0; top:0; bottom:0; width:26px; border:0; border-left:1px solid var(--xl-grid); background:var(--xl-head); color:var(--mut); cursor:pointer; font-size:.8rem; line-height:1; padding:0; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-arrow:hover { background:var(--accbg); color:var(--acc); }
+body.page-h_carwash_sales_report.sr2 #cw-service-dropdown { background:var(--card) !important; color:var(--ink); border:1px solid var(--xl-grid) !important; border-radius:6px !important; min-width:340px; max-height:360px !important; z-index:99999 !important; padding:4px !important; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-group { background:var(--xl-head); color:var(--mut) !important; position:sticky; top:-4px; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-item { color:var(--ink) !important; border-radius:4px !important; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-item:hover, body.page-h_carwash_sales_report.sr2 .cw-sd-item.active { background:var(--accbg) !important; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-price { color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .cw-sd-empty { color:var(--mut) !important; }
 /* Marketing rows */
 body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr { background:var(--inp) !important; border-top:1px solid var(--line); border-bottom:1px solid var(--line) !important; padding:0 12px; }
@@ -1263,6 +1273,7 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
           <td>
             <input class="di-inp tx-service" type="text" autocomplete="off"
                    value="<?= htmlspecialchars($tx['service'] ?? '') ?>" placeholder="🔍 Search service…">
+            <button type="button" class="cw-sd-arrow" tabindex="-1" title="Show all services">▾</button>
           </td>
           <td><input class="di-inp txt" type="text" value="<?= htmlspecialchars($tx['staff'] ?? '') ?>" placeholder="Staff"></td>
           <td><input class="di-inp tx-price" type="number" step="0.01" value="<?= (float)$tx['price'] ?: '' ?>" readonly tabindex="-1"></td>
@@ -1416,10 +1427,18 @@ function escHtml(s) {
 }
 function escAttr(s) { return escHtml(s).replace(/"/g, '&quot;'); }
 function highlightMatch(name, q) {
-  if (!q) return escHtml(name);
-  const idx = name.toLowerCase().indexOf(q);
-  if (idx === -1) return escHtml(name);
-  return escHtml(name.slice(0, idx)) + '<mark>' + escHtml(name.slice(idx, idx + q.length)) + '</mark>' + escHtml(name.slice(idx + q.length));
+  const toks = (q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!toks.length) return escHtml(name);
+  const lower = name.toLowerCase();
+  const mark = new Array(name.length).fill(false);
+  toks.forEach(t => { let i = lower.indexOf(t); while (i !== -1) { for (let k = i; k < i + t.length; k++) mark[k] = true; i = lower.indexOf(t, i + t.length); } });
+  let out = '', open = false;
+  for (let k = 0; k < name.length; k++) {
+    if (mark[k] && !open) { out += '<mark>'; open = true; }
+    if (!mark[k] && open) { out += '</mark>'; open = false; }
+    out += escHtml(name[k]);
+  }
+  return out + (open ? '</mark>' : '');
 }
 
 function positionServiceDropdown(input) {
@@ -1438,32 +1457,45 @@ function positionServiceDropdown(input) {
   }
 }
 
-function filterServiceDropdown(query) {
+// showAll = true -> list EVERY service (grouped by category). Otherwise filter by what was typed.
+function filterServiceDropdown(query, showAll) {
   const dd = document.getElementById('cw-service-dropdown');
-  const q = (query || '').trim().toLowerCase();
-  const matches = SERVICE_LIST.filter(s => !q || s.name.toLowerCase().includes(q)).slice(0, 40);
+  const q = showAll ? '' : (query || '').trim().toLowerCase();
+  const toks = q.split(/\s+/).filter(Boolean);
+  let matches = SERVICE_LIST.filter(s => { const n = s.name.toLowerCase(); return toks.every(t => n.includes(t)); });
+  if (toks.length) {
+    // best suggestions first: starts-with, then word-starts-with, then anywhere
+    const score = s => { const n = s.name.toLowerCase(); if (n.startsWith(q)) return 0; if (n.split(/\s+/).some(w => w.startsWith(toks[0]))) return 1; return 2; };
+    matches = matches.map((s, i) => ({ s, i, sc: score(s) })).sort((a, b) => a.sc - b.sc || a.i - b.i).map(x => x.s);
+  }
   if (!matches.length) {
     dd.innerHTML = '<div class="cw-sd-empty">No matching services — try Manage Services to add one</div>';
     return;
   }
-  let lastCat = null, html = '';
+  const cur = (activeServiceInput ? activeServiceInput.value : '').trim().toLowerCase();
+  let lastCat = null, html = '', activeSet = false;
   matches.forEach((s, i) => {
-    if (s.category !== lastCat) {
+    if (!toks.length && s.category !== lastCat) {
       html += `<div class="cw-sd-group">${escHtml(s.category)}</div>`;
       lastCat = s.category;
     }
-    html += `<div class="cw-sd-item${i === 0 ? ' active' : ''}" data-name="${escAttr(s.name)}" data-price="${s.price}">
+    let isActive = false;
+    if (!activeSet && (toks.length ? i === 0 : (cur && s.name.toLowerCase() === cur))) { isActive = true; activeSet = true; }
+    html += `<div class="cw-sd-item${isActive ? ' active' : ''}" data-name="${escAttr(s.name)}" data-price="${s.price}">
                <span class="cw-sd-name">${highlightMatch(s.name, q)}</span>
                <span class="cw-sd-price">₱${Number(s.price).toFixed(2)}</span>
              </div>`;
   });
+  if (!activeSet) html = html.replace('class="cw-sd-item"', 'class="cw-sd-item active"');
   dd.innerHTML = html;
+  const act = dd.querySelector('.cw-sd-item.active'); if (act) act.scrollIntoView({ block: 'nearest' });
 }
 
-function openServiceDropdown(input) {
+// Opening (focus / arrow button) always shows ALL services; typing narrows them down.
+function openServiceDropdown(input, showAll) {
   activeServiceInput = input;
   positionServiceDropdown(input);
-  filterServiceDropdown(input.value);
+  filterServiceDropdown(input.value, showAll !== false);
   document.getElementById('cw-service-dropdown').style.display = 'block';
 }
 
@@ -1484,13 +1516,13 @@ function selectServiceItem(item) {
 }
 
 document.addEventListener('focusin', e => {
-  if (e.target.classList && e.target.classList.contains('tx-service')) openServiceDropdown(e.target);
+  if (e.target.classList && e.target.classList.contains('tx-service')) openServiceDropdown(e.target, true);
 });
 document.addEventListener('input', e => {
   if (e.target.classList && e.target.classList.contains('tx-service')) {
     activeServiceInput = e.target;
     positionServiceDropdown(e.target);
-    filterServiceDropdown(e.target.value);
+    filterServiceDropdown(e.target.value, false);
     document.getElementById('cw-service-dropdown').style.display = 'block';
   }
 });
@@ -1504,7 +1536,10 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (!e.target.classList || !e.target.classList.contains('tx-service')) return;
   const dd = document.getElementById('cw-service-dropdown');
-  if (dd.style.display === 'none') return;
+  if (dd.style.display === 'none') {
+    if (e.key === 'ArrowDown') { e.preventDefault(); openServiceDropdown(e.target, true); }
+    return;
+  }
   const items = Array.from(dd.querySelectorAll('.cw-sd-item'));
   if (!items.length) return;
   let idx = items.findIndex(i => i.classList.contains('active'));
@@ -1527,6 +1562,14 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('mousedown', e => {
   const dd = document.getElementById('cw-service-dropdown');
+  const arrow = e.target.closest && e.target.closest('.cw-sd-arrow');
+  if (arrow) {  // ▾ button: toggle the full list for this row
+    e.preventDefault();
+    const inp = arrow.parentElement.querySelector('.tx-service');
+    if (activeServiceInput === inp && dd.style.display === 'block') { closeServiceDropdown(); }
+    else { inp.focus(); openServiceDropdown(inp, true); }
+    return;
+  }
   const item = e.target.closest('.cw-sd-item');
   if (item && dd.contains(item)) { e.preventDefault(); selectServiceItem(item); return; }
   if (!dd.contains(e.target) && !(e.target.classList && e.target.classList.contains('tx-service'))) closeServiceDropdown();
@@ -1567,7 +1610,7 @@ function addTxRow() {
   tr.innerHTML = `
     <td class="tx-no" style="text-align:center"></td>
     <td><input class="di-inp txt" type="text" placeholder="Plate No."></td>
-    <td><input class="di-inp tx-service" type="text" autocomplete="off" placeholder="🔍 Search service…"></td>
+    <td><input class="di-inp tx-service" type="text" autocomplete="off" placeholder="🔍 Search service…"><button type="button" class="cw-sd-arrow" tabindex="-1" title="Show all services">▾</button></td>
     <td><input class="di-inp txt" type="text" placeholder="Staff"></td>
     <td><input class="di-inp tx-price" type="number" step="0.01" readonly tabindex="-1"></td>
     <td><input class="di-inp tx-discount" type="number" step="0.01" placeholder="" oninput="txChanged()"></td>
