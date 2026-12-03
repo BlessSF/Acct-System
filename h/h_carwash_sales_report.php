@@ -622,11 +622,402 @@ include '../layout.php';
 <!-- Shared floating panel for the Service search dropdown (positioned via JS) -->
 <div id="cw-service-dropdown"></div>
 
+<style id="cw2-css">
+/* ═══ Hero Carwash Sales Report — same design as the H Sales Report (light + dark). Design only: no formulas / ids / saving changed. ═══ */
+/* ═══ Sales Report — new design (v2) ═══ light + dark. Design only: no formulas / ids / saving changed. ═══ */
+body.page-h_carwash_sales_report.sr2 { --f:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif; --m:ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace; font-family:var(--f); }
+body.page-h_carwash_sales_report.sr2-light { --bg:#f3f4f6; --card:#fff; --ink:#0f172a; --mut:#64748b; --line:#e5e7eb; --acc:#0f766e; --accbg:#ccfbf1; --neg:#be123c; --negbg:#ffe4e6; --inp:#f8fafc; --hero1:#0f172a; --hero2:#134e4a; --ring:rgba(15,118,110,.22); }
+body.page-h_carwash_sales_report.sr2-dark  { --bg:#0b1210; --card:#131d1a; --ink:#e6f2ee; --mut:#8ba39b; --line:#22332e; --acc:#34d399; --accbg:#0f2f27; --neg:#fb7185; --negbg:#3a1520; --inp:#0f1815; --hero1:#071311; --hero2:#0f3a31; --ring:rgba(52,211,153,.28); }
+body.page-h_carwash_sales_report.sr2 { background:var(--bg) !important; color:var(--ink); }
+body.page-h_carwash_sales_report.sr2 .main-wrapper { background:var(--bg) !important; }
+body.page-h_carwash_sales_report.sr2 .topbar { background:var(--card) !important; border-color:var(--line) !important; }
+body.page-h_carwash_sales_report.sr2 .topbar * { color:var(--ink); }
+body.page-h_carwash_sales_report.sr2 .sr-main { font-family:var(--f); }
+
+/* ── title ── */
+body.page-h_carwash_sales_report.sr2 .cw-header-card { background:none !important; box-shadow:none !important; border:0 !important; padding:0 2px !important; margin:0 0 12px !important; border-radius:0 !important; display:block !important; }
+body.page-h_carwash_sales_report.sr2 .cw-header-card::before { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .cw-header-card > span { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .cw-header-card .eyebrow { color:var(--mut) !important; font-family:var(--f) !important; font-size:.66rem !important; letter-spacing:.14em !important; font-weight:700; }
+body.page-h_carwash_sales_report.sr2 .cw-header-card .title { color:var(--ink) !important; font-size:1.55rem !important; font-weight:800 !important; letter-spacing:-.025em !important; }
+body.page-h_carwash_sales_report.sr2 .cw-header-card .subtitle { color:var(--mut) !important; font-family:var(--f) !important; font-size:.74rem !important; }
+
+/* ── top bar: date stepper · cashier · status · lock · theme · excel ── */
+body.page-h_carwash_sales_report.sr2 .sr2-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 18px; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls, body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls > form { display:contents !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-step { order:1; width:38px; height:40px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; font-size:1.1rem; font-weight:700; cursor:pointer; line-height:1; }
+body.page-h_carwash_sales_report.sr2 .sr2-step:hover { border-color:var(--acc); color:var(--acc); }
+body.page-h_carwash_sales_report.sr2 .sr2-bar input[type=date] { order:2; height:40px; border:1px solid var(--line) !important; background:var(--card) !important; color:var(--ink) !important; border-radius:12px !important; padding:0 12px !important; font:700 .86rem var(--f) !important; width:auto !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-step.next { order:3; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-cashier-bar { order:4; flex:1 1 240px; max-width:340px; margin:0 !important; padding:0 12px !important; height:40px; background:var(--card) !important; border:1px solid var(--line) !important; border-radius:12px !important; box-shadow:none !important; gap:8px !important; }
+body.page-h_carwash_sales_report.sr2 .sr-cashier-bar label { font:700 .62rem var(--f) !important; letter-spacing:.12em; text-transform:uppercase; color:var(--mut) !important; }
+body.page-h_carwash_sales_report.sr2 .sr-cashier-bar input { background:transparent !important; border:0 !important; box-shadow:none !important; color:var(--ink) !important; font:600 .88rem var(--f) !important; padding:0 !important; height:100%; }
+body.page-h_carwash_sales_report.sr2 .sr-cashier-bar:focus-within { border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls > form > span:not(#saveStatus), body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls span.sr2-chip { order:5; margin-left:auto; font:700 .74rem var(--f) !important; color:var(--acc) !important; background:var(--accbg); padding:8px 12px !important; border-radius:999px; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar #saveStatus { order:6; font:700 .74rem var(--f) !important; color:var(--mut) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar #saveStatus:empty { display:none; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .lock-wrap, body.page-h_carwash_sales_report.sr2 .sr2-bar .lock-badge-static { order:7; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar #srThemeBtn { order:8; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { order:9; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn, body.page-h_carwash_sales_report.sr2 #srThemeBtn, body.page-h_carwash_sales_report.sr2 .btn-lock { height:40px; display:inline-flex !important; align-items:center; background:var(--card) !important; color:var(--ink) !important; border:1px solid var(--line) !important; border-radius:12px !important; padding:0 14px !important; font:700 .78rem var(--f) !important; box-shadow:none !important; text-decoration:none; cursor:pointer; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn:hover, body.page-h_carwash_sales_report.sr2 #srThemeBtn:hover { border-color:var(--acc) !important; }
+
+/* ── section headings ── */
+body.page-h_carwash_sales_report.sr2 .sr2-eyebrow { display:flex; align-items:center; gap:10px; font:800 .68rem var(--f); letter-spacing:.14em; text-transform:uppercase; color:var(--mut); margin:4px 2px 10px; }
+body.page-h_carwash_sales_report.sr2 .sr2-eyebrow::after { content:''; flex:1; height:1px; background:var(--line); }
+body.page-h_carwash_sales_report.sr2 .sr2-eyebrow i { font-style:normal; font-weight:500; letter-spacing:.02em; text-transform:none; opacity:.8; }
+
+/* ── entry cards ── */
+body.page-h_carwash_sales_report.sr2 .sr-section { background:transparent !important; border:0 !important; box-shadow:none !important; border-radius:0 !important; margin:0 0 16px !important; padding:0 !important; overflow:visible !important; }
+body.page-h_carwash_sales_report.sr2 .sr-section:hover { box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-grid { display:grid !important; grid-template-columns:repeat(auto-fill,minmax(285px,1fr)) !important; gap:12px !important; border:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col { display:grid !important; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"title total" "rows rows" "add add"; align-content:start; background:var(--card) !important; border:1px solid var(--line) !important; border-radius:14px !important; padding:12px 14px 6px !important; transition:border-color .15s, box-shadow .15s; }
+body.page-h_carwash_sales_report.sr2 .sub-col:focus-within { border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring); }
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col:nth-child(n) .sub-col-title { grid-area:title; background:none !important; color:var(--ink) !important; padding:0 !important; margin:0 0 8px !important; border:0 !important; font:800 .72rem var(--f) !important; letter-spacing:.05em !important; text-transform:uppercase; display:flex !important; align-items:center; justify-content:flex-start !important; text-align:left !important; gap:8px; align-self:center; box-shadow:none !important; border-radius:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col-title::before { content:''; width:9px; height:9px; border-radius:50%; background:var(--acc); flex:none; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-col-title::before { background:var(--neg); }
+body.page-h_carwash_sales_report.sr2 .sub-col-hdr { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-rows { grid-area:rows; }
+body.page-h_carwash_sales_report.sr2 .sub-row { display:grid !important; grid-template-columns:minmax(0,1fr) 98px 22px !important; gap:6px; align-items:center; border:0 !important; border-top:1px solid var(--line) !important; background:none !important; padding:3px 0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-row:hover { background:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-inp { background:transparent !important; border:1px solid transparent !important; border-radius:8px !important; color:var(--ink) !important; font:600 .8rem var(--f) !important; padding:6px 7px !important; box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-inp.num { text-align:right; font-family:var(--m) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-inp::placeholder { color:var(--mut); opacity:.55; font-weight:500; }
+body.page-h_carwash_sales_report.sr2 .sub-inp:hover { background:var(--inp) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-inp:focus { background:var(--inp) !important; border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-del-row { opacity:0; width:22px; height:22px; padding:0 !important; border-radius:50% !important; background:var(--negbg) !important; color:var(--neg) !important; font-size:.6rem; margin:0 !important; transition:opacity .15s; }
+body.page-h_carwash_sales_report.sr2 .sub-row:hover .btn-del-row, body.page-h_carwash_sales_report.sr2 .sub-row:focus-within .btn-del-row { opacity:1; }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-add-row { grid-area:add; font-size:0 !important; background:none !important; color:var(--mut) !important; border:0 !important; border-top:1px dashed var(--line) !important; border-radius:0 !important; box-shadow:none !important; margin:2px 0 0 !important; padding:9px 2px 8px !important; text-align:left; width:100%; transform:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-add-row::before { content:'＋ add a line…'; font:600 .74rem var(--f); }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-add-row:hover { color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer { display:contents !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span { border:0 !important; padding:0 !important; background:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:first-child { display:none; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:last-child { grid-area:total; align-self:center; margin:0 0 8px; font:800 .78rem var(--m) !important; color:var(--acc) !important; background:var(--accbg) !important; padding:3px 9px !important; border-radius:8px; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { color:var(--neg) !important; background:var(--negbg) !important; }
+
+/* ── dine-in ── */
+body.page-h_carwash_sales_report.sr2 .sr-section.sr2-dine { background:var(--card) !important; border:1px solid var(--line) !important; border-radius:14px !important; overflow:hidden !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title { display:none !important; background:none !important; color:var(--ink) !important; font:800 .8rem var(--f) !important; letter-spacing:.12em !important; padding:13px 16px !important; }
+body.page-h_carwash_sales_report.sr2 .di-table { border-collapse:separate !important; border-spacing:0; width:100% !important; min-width:0 !important; table-layout:fixed; }
+body.page-h_carwash_sales_report.sr2 .di-table th:last-child, body.page-h_carwash_sales_report.sr2 .di-table td:last-child { width:42px; }
+body.page-h_carwash_sales_report.sr2 .di-table thead tr:nth-child(2) { display:none; }
+body.page-h_carwash_sales_report.sr2 .di-table th { background:var(--inp) !important; color:var(--mut) !important; font:800 .6rem var(--f) !important; letter-spacing:.09em; text-transform:uppercase; padding:9px 6px !important; white-space:normal !important; overflow-wrap:anywhere; line-height:1.25; font-size:.56rem !important; border:0 !important; border-top:1px solid var(--line) !important; border-bottom:1px solid var(--line) !important; text-align:right !important; }
+body.page-h_carwash_sales_report.sr2 .di-table td { background:transparent !important; border:0 !important; border-bottom:1px solid var(--line) !important; padding:3px 6px !important; color:var(--ink) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tbody tr:hover td { background:var(--inp) !important; }
+body.page-h_carwash_sales_report.sr2 .di-inp { background:var(--inp) !important; border:1px solid var(--line) !important;  color:var(--ink) !important; font:600 .82rem var(--m) !important; text-align:right; border-radius:8px; padding:7px 8px !important; width:100% !important; box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .di-inp:hover { border-color:var(--mut) !important; }
+body.page-h_carwash_sales_report.sr2 .di-inp:focus { background:var(--card) !important; border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot td { background:var(--accbg) !important; color:var(--acc) !important; font:800 .82rem var(--m) !important; text-align:right !important; padding:10px 12px !important; border:0 !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot tr:last-child td { background:var(--hero2) !important; background-image:none !important; color:#fff !important; font-size:.95rem !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot td.grand-total { text-align:right !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot td.total-label { text-align:left !important; letter-spacing:.14em; font-family:var(--f) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table .btn-del-row { background:var(--negbg) !important; color:var(--neg) !important; border-radius:50% !important; width:22px; height:22px; padding:0 !important; opacity:.35; }
+body.page-h_carwash_sales_report.sr2 .di-table tr:hover .btn-del-row { opacity:1; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine > .btn-add-row { display:block; width:calc(100% - 24px); margin:10px 12px 12px !important; background:none !important; color:var(--mut) !important; border:1px dashed var(--line) !important; border-radius:10px !important; padding:9px !important; font:700 .74rem var(--f) !important; box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine > .btn-add-row:hover { color:var(--acc) !important; border-color:var(--acc) !important; }
+
+/* ── layout: summary rail on the LEFT, always fits the screen (no scrolling) | main ── */
+body.page-h_carwash_sales_report.sr2 .cw-main-grid { display:grid !important; grid-template-columns:392px minmax(0,1fr); gap:18px; align-items:start; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-main { order:1 !important; min-width:0; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-wrap { order:-1 !important; flex:none !important; width:auto !important; max-width:none !important; margin:0 !important; position:sticky !important; top:12px !important; height:calc(100vh - 104px); max-height:none !important; overflow:hidden !important; border-radius:18px !important; container-type:size; }
+@media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:1fr; } body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-wrap { order:0 !important; position:static !important; height:auto !important; container-type:normal; overflow:visible !important; } }
+
+/* ── summary rail (sizes scale with the rail's height so every row is visible at once) ── */
+body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-card { height:100% !important; display:flex !important; flex-direction:column; gap:.8cqh; background:transparent !important; border:0 !important; box-shadow:none !important; overflow:hidden !important; border-radius:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr-title-row { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero { flex:0 0 auto; background:linear-gradient(160deg,var(--hero1),var(--hero2)); color:#e2e8f0; border-radius:14px; padding:1.5cqh 14px 1.6cqh; box-shadow:0 10px 26px rgba(15,23,42,.2); }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr2-cap { display:flex; justify-content:flex-start; gap:8px; font:800 clamp(.5rem,1.2cqh,.62rem) var(--f); letter-spacing:.14em; text-transform:uppercase; color:#fca5a5; margin-bottom:.4cqh; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row { min-height:0 !important; flex:none !important; background:none !important; border:0 !important; padding:0 !important; overflow:visible !important; gap:8px; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-label { text-align:left !important; padding:0 !important; color:#cbd5e1 !important; font:600 clamp(.62rem,1.55cqh,.78rem) var(--f) !important; font-style:normal !important; flex:1; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-label span { display:inline !important; font-size:.6rem !important; opacity:.7; color:#cbd5e1 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-value-wrap { width:auto !important; flex:none; display:block !important; align-self:auto !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-note { display:none; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.net { display:block !important; margin:0 0 .8cqh !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.net .sr-label { display:block; flex:none; font:700 clamp(.56rem,1.3cqh,.7rem) var(--f) !important; color:#94a3b8 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.net .sr-value-wrap { width:100% !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.net .sr-input { width:100%; background:none !important; border:0 !important; padding:0 !important; height:auto !important; max-height:none !important; min-height:0 !important; text-align:left !important; color:#fff !important; -webkit-text-fill-color:#fff !important; font:800 clamp(1.3rem,4.6cqh,2.05rem) var(--m) !important; letter-spacing:-.02em; line-height:1.1; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh { display:flex !important; align-items:center; margin:0 0 .7cqh !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input { width:128px; height:clamp(24px,3.7cqh,34px) !important; max-height:none !important; background:rgba(255,255,255,.1) !important; border:1px solid rgba(255,255,255,.22) !important; border-radius:9px !important; color:#fff !important; -webkit-text-fill-color:#fff !important; text-align:right !important; padding:0 10px !important; font:700 clamp(.7rem,1.8cqh,.9rem) var(--m) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input:focus { border-color:#fca5a5 !important; box-shadow:0 0 0 3px rgba(125,211,200,.25) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input::placeholder { color:rgba(255,255,255,.4); }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short { display:flex !important; align-items:center; padding:clamp(5px,1.1cqh,10px) 12px !important; border-radius:11px !important; background:#065f46 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short[data-state=short] { background:#9f1239 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short[data-state=over] { background:#92400e !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-label { color:#fff !important; font:800 clamp(.54rem,1.3cqh,.66rem) var(--f) !important; letter-spacing:.12em; text-transform:uppercase; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap { display:flex !important; align-items:center; gap:10px; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-input { width:110px; background:none !important; border:0 !important; padding:0 !important; height:auto !important; max-height:none !important; text-align:right !important; color:#fff !important; -webkit-text-fill-color:#fff !important; font:800 clamp(.85rem,2.4cqh,1.15rem) var(--m) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap::after { content:'✓ Tally'; font:800 .72rem var(--f); color:#d1fae5; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short[data-state=short] .sr-value-wrap::after { content:'Short'; color:#ffe4e6; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short[data-state=over] .sr-value-wrap::after { content:'Over'; color:#fef3c7; }
+
+body.page-h_carwash_sales_report.sr2 .sr2-g { flex:var(--n,4) 1 0; min-height:0; display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:12px; margin:0; overflow:hidden; }
+body.page-h_carwash_sales_report.sr2 .sr2-gh { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:clamp(3px,.8cqh,8px) 12px; background:var(--inp); border-bottom:1px solid var(--line); font:800 clamp(.5rem,1.15cqh,.62rem) var(--f); letter-spacing:.12em; text-transform:uppercase; color:var(--mut); }
+body.page-h_carwash_sales_report.sr2 .sr2-gh span { margin-left:auto; font:800 clamp(.58rem,1.4cqh,.74rem) var(--m); letter-spacing:0; text-transform:none; color:var(--acc); }
+body.page-h_carwash_sales_report.sr2 .sr2-gh.neg span { color:var(--neg); }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row { display:flex !important; align-items:center !important; flex:1 1 0 !important; min-height:0 !important; padding:0 12px !important; gap:10px !important; background:transparent !important; border:0 !important; border-bottom:1px solid var(--line) !important; overflow:hidden !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row:last-child { border-bottom:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-label { text-align:left !important; padding:0 !important; color:var(--ink) !important; font:600 clamp(.58rem,1.55cqh,.8rem)/1.1 var(--f) !important; font-style:normal !important; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-label span { display:none !important; }
+@container (min-height: 900px) { body.page-h_carwash_sales_report.sr2 .sr2-g .sr-label span { display:inline !important; font:500 .62rem var(--f) !important; color:var(--mut) !important; margin-left:4px; } }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-value-wrap { width:auto !important; flex:none; display:flex !important; align-items:center; align-self:stretch !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input.readout { width:118px; background:transparent !important; border:0 !important; box-shadow:none !important; padding:0 !important; height:auto !important; max-height:none !important; min-height:0 !important; text-align:right !important; color:var(--ink) !important; -webkit-text-fill-color:var(--ink) !important; font:700 clamp(.6rem,1.6cqh,.85rem) var(--m) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row.pink-val .sr-input.readout { color:var(--neg) !important; -webkit-text-fill-color:var(--neg) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input:not(.readout) { width:116px; height:min(82%,30px) !important; max-height:none !important; min-height:16px !important; background:var(--inp) !important; border:1.5px solid var(--acc) !important; border-radius:8px !important; padding:0 10px !important; text-align:right !important; color:var(--ink) !important; -webkit-text-fill-color:var(--ink) !important; font:700 clamp(.62rem,1.6cqh,.85rem) var(--m) !important; box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input:not(.readout):focus { box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-note { display:none; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-wrap .sr2-rem { flex:2.2 1 0; min-height:44px; display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:.8cqh 12px 1cqh; margin:0; }
+body.page-h_carwash_sales_report.sr2 .sr2-rem label { flex:none; color:var(--mut) !important; font:800 clamp(.5rem,1.15cqh,.62rem) var(--f) !important; letter-spacing:.12em; text-transform:uppercase; margin:0 0 .5cqh !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-rem textarea { flex:1; min-height:0; resize:none !important; background:var(--inp) !important; color:var(--ink) !important; border:1px solid var(--line) !important; border-radius:9px !important; font:500 clamp(.6rem,1.5cqh,.8rem)/1.35 var(--f) !important; padding:6px 9px !important; width:100%; box-sizing:border-box; }
+body.page-h_carwash_sales_report.sr2 .sr2-rem textarea:focus { border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring) !important; }
+@media (max-width:1180px) {
+  body.page-h_carwash_sales_report.sr2 .cw-main-grid .sr-card { height:auto !important; }
+  body.page-h_carwash_sales_report.sr2 .sr2-g { flex:none; } body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row { flex:none !important; min-height:34px !important; }
+  body.page-h_carwash_sales_report.sr2 .sr2-rem { min-height:110px; }
+}
+body.page-h_carwash_sales_report.sr2 .locked-banner { border-radius:12px; }
+body.page-h_carwash_sales_report.sr2 #replenRow[style*="display: none"], body.page-h_carwash_sales_report.sr2 #replenRow[style*="display:none"] { display:none !important; }
+
+/* ── entry boxes: coloured header band (no dot), Excel-style Name | Amount row ── */
+body.page-h_carwash_sales_report.sr2 .sub-col { grid-template-rows:40px auto auto auto; grid-template-areas:"title total" "hdr hdr" "rows rows" "add add"; padding:0 !important; overflow:hidden; background:linear-gradient(var(--acc) 0 40px, var(--card) 40px) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out { background:linear-gradient(var(--neg) 0 40px, var(--card) 40px) !important; }
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col:nth-child(n) .sub-col-title { color:#fff !important; margin:0 !important; padding:0 14px !important; justify-content:center !important; text-align:center !important; font-size:.8rem !important; letter-spacing:.08em !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col-title::before, body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-col-title::before { display:none !important; content:none !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col-hdr { grid-area:hdr; display:grid !important; grid-template-columns:minmax(0,1fr) 98px 22px; gap:6px; padding:7px 12px !important; background:var(--inp) !important; border-bottom:1px solid var(--line) !important; border-top:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col-hdr span { font:800 .62rem var(--f) !important; letter-spacing:.1em; text-transform:uppercase; color:var(--mut) !important; border:0 !important; padding:0 !important; background:none !important; text-align:left; }
+body.page-h_carwash_sales_report.sr2 .sub-col-hdr span:nth-child(2) { text-align:right; padding-right:8px !important; }
+body.page-h_carwash_sales_report.sr2 .sub-rows { padding:2px 12px 0; }
+body.page-h_carwash_sales_report.sr2 .sub-row:first-child { border-top:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-add-row { margin:2px 12px 0 !important; padding:9px 2px 8px !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:last-child { margin:0 12px 0 0 !important; align-self:center; background:rgba(255,255,255,.22) !important; color:#fff !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { background:rgba(255,255,255,.22) !important; color:#fff !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col:focus-within { box-shadow:0 0 0 3px var(--ring); }
+
+/* ── Add Row buttons: clearly visible ── */
+body.page-h_carwash_sales_report.sr2 .sr2-dine > .btn-add-row { display:flex !important; align-items:center; justify-content:center; width:auto !important; margin:12px 14px 14px auto !important; padding:9px 22px !important; background:var(--acc) !important; color:#fff !important; border:0 !important; border-radius:10px !important; font:800 .8rem var(--f) !important; letter-spacing:.04em; box-shadow:0 2px 6px rgba(0,0,0,.18) !important; cursor:pointer; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine > .btn-add-row:hover { filter:brightness(1.1); color:#fff !important; border:0 !important; }
+body.page-h_carwash_sales_report.sr2 .di-table th { letter-spacing:.03em !important; font-size:.5rem !important; overflow-wrap:normal !important; word-break:normal !important; hyphens:none; }
+body.page-h_carwash_sales_report.sr2 .sr2-cap span + span::before { content:'·'; margin-right:8px; opacity:.7; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr2-cap span + span::before { content:'·'; margin-right:8px; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero { flex:0 0 auto; position:relative; z-index:2; }
+/* zoomed-out / big numbers: keep typed values fully visible */
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input:not(.readout) { width:140px !important; min-width:0; font-size:clamp(.74rem,1.5cqh,.9rem) !important; padding:0 8px !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input.readout { width:140px !important; font-size:clamp(.74rem,1.5cqh,.9rem) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-label { font-size:clamp(.7rem,1.5cqh,.84rem) !important; min-width:0; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input { width:150px !important; font-size:clamp(.8rem,1.7cqh,.95rem) !important; padding:0 8px !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-input { width:150px !important; font-size:clamp(.85rem,1.9cqh,1.05rem) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap { gap:6px; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap::after { font-size:.62rem; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.net .sr-input { font-size:clamp(1.3rem,3.6cqh,1.9rem) !important; }
+/* ── box total: just the number, tinted, under the entries ── */
+body.page-h_carwash_sales_report.sr2 .sub-col { grid-template-columns:minmax(0,1fr) !important; grid-template-areas:"title" "hdr" "rows" "total" "add" !important; grid-template-rows:40px auto auto auto auto !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:last-child, body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { grid-area:total; display:block !important; text-align:right; margin:6px 12px 0 !important; padding:7px 12px !important; border-radius:8px !important; background:var(--accbg) !important; color:var(--acc) !important; font:800 .95rem var(--m) !important; box-shadow:inset 0 0 0 1.5px var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { background:var(--negbg) !important; color:var(--neg) !important; box-shadow:inset 0 0 0 1.5px var(--neg) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:last-child::before { content:none !important; }
+/* ── Dine-in / extra tables: same coloured title band + readable column headings ── */
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title { display:flex !important; justify-content:center; align-items:center; background:var(--acc) !important; color:#fff !important; padding:0 14px !important; height:40px; font:800 .8rem var(--f) !important; letter-spacing:.08em !important; text-align:center !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine.extra-section-col .sr-section-title::before { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .di-table th { font-size:.64rem !important; letter-spacing:.06em !important; color:var(--ink) !important; font-weight:800 !important; padding:10px 6px !important; text-align:center !important; }
+/* ═══ calmer, cleaner polish (final layer) ═══ */
+body.page-h_carwash_sales_report.sr2 .sub-col { background:var(--card) !important; border:1px solid var(--line) !important; border-radius:12px !important; box-shadow:0 1px 2px rgba(15,23,42,.05) !important; grid-template-areas:"title" "hdr" "rows" "add" "total" !important; grid-template-rows:auto auto auto auto auto !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out { background:var(--card) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col:focus-within { box-shadow:0 0 0 3px var(--ring) !important; border-color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col:nth-child(n) .sub-col-title { background:var(--accbg) !important; color:var(--acc) !important; justify-content:flex-start !important; text-align:left !important; padding:11px 14px !important; font-size:.72rem !important; letter-spacing:.09em !important; border-bottom:1px solid var(--line) !important; }
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col.sr2-out:nth-child(n) .sub-col-title { background:var(--negbg) !important; color:var(--neg) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col-hdr { background:transparent !important; padding:8px 14px 2px !important; }
+body.page-h_carwash_sales_report.sr2 .sub-rows { padding:2px 14px 0 !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col .btn-add-row { margin:2px 14px 6px !important; }
+body.page-h_carwash_sales_report.sr2 .sub-footer span:last-child, body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { grid-area:total; margin:0 !important; padding:10px 14px !important; border-radius:0 !important; box-shadow:none !important; border-top:1px solid var(--line) !important; background:var(--accbg) !important; color:var(--acc) !important; font:800 1.02rem var(--m) !important; text-align:right; }
+body.page-h_carwash_sales_report.sr2 .sub-col.sr2-out .sub-footer span:last-child { background:var(--negbg) !important; color:var(--neg) !important; }
+/* dine-in + extra tables */
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title { background:var(--accbg) !important; color:var(--acc) !important; justify-content:flex-start !important; text-align:left !important; height:auto; padding:11px 16px !important; font-size:.72rem !important; letter-spacing:.09em !important; border-bottom:1px solid var(--line) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table th { background:transparent !important; color:var(--mut) !important; font-size:.62rem !important; font-weight:700 !important; text-transform:uppercase; border-bottom:1px solid var(--line) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot tr:first-child td { background:var(--inp) !important; color:var(--ink) !important; font-size:.8rem !important; padding:8px 12px !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot tr:last-child td { background:var(--accbg) !important; background-image:none !important; color:var(--acc) !important; font-size:1rem !important; padding:10px 12px !important; border-top:1px solid var(--line) !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot td.total-label { color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine > .btn-add-row { padding:8px 18px !important; font-size:.76rem !important; border-radius:8px !important; box-shadow:none !important; }
+/* darker title bars */
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col:nth-child(n) .sub-col-title, body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title { background:var(--acc) !important; color:#fff !important; border-bottom:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr-section .sub-grid .sub-col.sr2-out:nth-child(n) .sub-col-title { background:var(--neg) !important; color:#fff !important; }
+body.page-h_carwash_sales_report.sr2-dark .sr-section .sub-grid .sub-col:nth-child(n) .sub-col-title, body.page-h_carwash_sales_report.sr2-dark .sr2-dine .sr-section-title, body.page-h_carwash_sales_report.sr2-dark .sr-section .sub-grid .sub-col.sr2-out:nth-child(n) .sub-col-title { color:#0b1210 !important; }
+/* Gross Sales highlighted */
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row:has(#gross_sales) { background:var(--accbg) !important; box-shadow:inset 4px 0 0 var(--acc); }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row:has(#gross_sales) .sr-label { color:var(--acc) !important; font-weight:800 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row:has(#gross_sales) .sr-input.readout { color:var(--acc) !important; -webkit-text-fill-color:var(--acc) !important; font-weight:800 !important; font-size:clamp(.82rem,1.8cqh,1rem) !important; }
+/* Summary heading on top, Cash Replenishment hidden (still calculated) */
+body.page-h_carwash_sales_report.sr2 .sr2-sumhead { flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:clamp(5px,1.1cqh,9px) 14px; border-radius:10px; background:linear-gradient(160deg,var(--hero1),var(--hero2)); color:#fff; font:800 clamp(.56rem,1.3cqh,.7rem) var(--f); letter-spacing:.14em; text-transform:uppercase; }
+body.page-h_carwash_sales_report.sr2 .sr2-sumhead span + span::before { content:'·'; margin-right:8px; }
+body.page-h_carwash_sales_report.sr2 #replenRow { display:none !important; }
+/* entry boxes laid out in rows of 4 like the Excel listing (2 per row on smaller screens) */
+body.page-h_carwash_sales_report.sr2 .sub-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+@media (min-width:1750px) { body.page-h_carwash_sales_report.sr2 .sub-grid { grid-template-columns:repeat(4,minmax(0,1fr)) !important; } }
+/* Excel arrangement: 5 across on wide screens (Marketing | Grab | Expenses | Late | Advance Deposit), 2nd row Advance Payment | GC Sponsorship | GC Sold */
+body.page-h_carwash_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(2,minmax(0,1fr)) !important; align-items:start; }
+body.page-h_carwash_sales_report.sr2 .sub-grid.sr2-xl .extra-section-col { margin:0 !important; min-width:0; }
+@media (min-width:1150px) { body.page-h_carwash_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(3,minmax(0,1fr)) !important; } }
+@media (min-width:1700px) {
+  body.page-h_carwash_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.55fr) !important; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=marketing_pullout] { grid-column:1; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=grab]              { grid-column:2; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=expenses]          { grid-column:3; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=late_payment]      { grid-column:4; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .extra-section-col[data-xsec=advance_deposit] { grid-column:5; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=advance_payment]   { grid-column:1; grid-row:2; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sponsorship]    { grid-column:2; grid-row:2; }
+  body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sold]           { grid-column:3; grid-row:2; }
+}
+/* ── 5 boxes side by side: Name | Amount | ✕ always stay on ONE line (compact, never wrapped underneath) ── */
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-rows { padding:2px 8px 0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-row { display:grid !important; grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:4px 0 !important; align-items:center; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col-hdr { grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:8px 8px 2px !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-inp { width:100% !important; min-width:0 !important; background:var(--inp) !important; border:1px solid var(--line) !important; border-radius:6px !important; padding:6px 5px !important; font-size:.76rem !important; text-overflow:ellipsis; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-inp.num { padding-right:6px !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-inp:focus { border-color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-row .btn-del-row { width:18px !important; height:18px !important; min-width:0 !important; margin:0 !important; padding:0 !important; font-size:.6rem !important; line-height:1 !important; justify-self:center; opacity:1 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-xl .sub-col .btn-add-row { margin:2px 8px 6px !important; }
+/* Excel-style placement (wide screens): Marketing Pull Out under Grab; Deposit / Late / Cash-out tall beside it */
+@media (min-width:1750px) {
+  body.page-h_carwash_sales_report.sr2 #subsec-in .sub-col[data-section=grab] { grid-column:1; grid-row:1; }
+  body.page-h_carwash_sales_report.sr2 #subsec-in .sub-col[data-section=marketing_pullout] { grid-column:1; grid-row:2; }
+  body.page-h_carwash_sales_report.sr2 #subsec-in .sub-col[data-section=deposit_card] { grid-column:2; grid-row:1 / span 2; }
+  body.page-h_carwash_sales_report.sr2 #subsec-in .sub-col[data-section=late_payment] { grid-column:3; grid-row:1 / span 2; }
+  body.page-h_carwash_sales_report.sr2 #subsec-in .sub-col[data-section=cash_out_interest] { grid-column:4; grid-row:1 / span 2; }
+}
+body.page-h_carwash_sales_report.sr2 #subsec-in { align-items:start !important; }
+
+
+/* Excel-style block selection: make the blue selection clearly visible (drag across boxes) */
+html body.page-h_carwash_sales_report.sr2 input.xl-sel.xl-sel { background:rgba(59,130,246,.22) !important; box-shadow:inset 0 0 0 1.5px #3b82f6 !important; border-radius:4px !important; transition:none !important; }
+html body.page-h_carwash_sales_report.sr2 input.xl-selhi.xl-selhi { background:rgba(59,130,246,.10) !important; box-shadow:inset 0 0 0 2px #2563eb !important; transition:none !important; }
+html body.page-h_carwash_sales_report.sr2 input.xl-pv.xl-pv { background:rgba(59,130,246,.08) !important; outline:1.5px dashed #3b82f6 !important; outline-offset:-1.5px; }
+html body.page-h_carwash_sales_report.sr2 #xlFill { width:10px !important; height:10px !important; background:#2563eb !important; border:2px solid #fff !important; border-radius:2px; z-index:60 !important; }
+body.page-h_carwash_sales_report.sr2.xl-dragging, body.page-h_carwash_sales_report.sr2.xl-dragging * { user-select:none !important; cursor:cell !important; }
+
+/* Undo / Redo buttons */
+body.page-h_carwash_sales_report.sr2 .sr-undo-btn { order:7; height:40px; display:inline-flex !important; align-items:center; background:var(--card) !important; color:var(--ink) !important; border:1px solid var(--line) !important; border-radius:12px !important; padding:0 14px !important; font:700 .78rem var(--f) !important; cursor:pointer; }
+body.page-h_carwash_sales_report.sr2 .sr-undo-btn:hover:not(:disabled) { border-color:var(--acc) !important; color:var(--acc) !important; }
+body.page-h_carwash_sales_report.sr2 .sr-undo-btn:disabled { opacity:.4; cursor:default; }
+
+/* ── H branch: red identity, amber for deductions ── */
+body.page-h_carwash_sales_report.sr2-light { --acc:#b91c1c; --accbg:#fee2e2; --neg:#b45309; --negbg:#fef3c7; --hero1:#1f1112; --hero2:#5b1522; --ring:rgba(185,28,28,.2); }
+body.page-h_carwash_sales_report.sr2-dark  { --bg:#140d0d; --card:#1e1414; --ink:#f3e8e6; --mut:#b49e99; --line:#3a2626; --inp:#170f0f; --acc:#f87171; --accbg:#3a1517; --neg:#fbbf24; --negbg:#3a2a0a; --hero1:#1a0b0c; --hero2:#4a1219; --ring:rgba(248,113,113,.28); }
+body.page-h_carwash_sales_report.sr2 .sr2-rem textarea, body.page-h_carwash_sales_report.sr2 .sr2-rem textarea:hover { box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-rem textarea:focus { box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-input:not(.readout):hover { box-shadow:none !important; }
+/* Opening / Closing cashier pills sit in the top bar */
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-oc-bar { display:contents !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-oc-field { order:4; flex:1 1 190px; max-width:250px; min-width:0; margin:0 !important; padding:0 12px !important; height:40px; background:var(--card) !important; border:1px solid var(--line) !important; border-radius:12px; display:flex !important; align-items:center; gap:8px !important; }
+body.page-h_carwash_sales_report.sr2 .sr-oc-field label { font:700 .62rem var(--f) !important; letter-spacing:.12em; text-transform:uppercase; color:var(--mut) !important; white-space:nowrap; margin:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr-oc-field input { flex:1; min-width:0; background:transparent !important; border:0 !important; box-shadow:none !important; color:var(--ink) !important; font:600 .88rem var(--f) !important; padding:0 !important; height:100%; outline:none; }
+body.page-h_carwash_sales_report.sr2 .sr-oc-field:focus-within { border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--ring) !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input, body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input:hover { box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input:focus { box-shadow:0 0 0 3px rgba(252,165,165,.3) !important; border-color:#fca5a5 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-hero .sr-label span { display:none !important; }
+body.page-h_carwash_sales_report.sr2 .di-table th { letter-spacing:.03em !important; font-size:.5rem !important; overflow-wrap:normal !important; word-break:normal !important; hyphens:none; }
+body.page-h_carwash_sales_report.sr2 #di-table thead tr:first-child th:nth-child(4) { width:24%; }
+/* Advance Deposit / Bar Sales tables as cards */
+body.page-h_carwash_sales_report.sr2 .extra-sections-row { display:grid !important; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:12px !important; margin:0 0 16px !important; }
+body.page-h_carwash_sales_report.sr2 .extra-sections-row .sr-section.sr2-dine { margin:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine.extra-section-col .sr-section-title { display:flex !important; align-items:center; gap:8px; text-align:left !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine.extra-section-col .sr-section-title::before { content:''; width:9px; height:9px; border-radius:50%; background:var(--acc); }
+body.page-h_carwash_sales_report.sr2 .extra-table th:first-child, body.page-h_carwash_sales_report.sr2 .extra-table td:first-child { width:34%; }
+body.page-h_carwash_sales_report.sr2 .extra-table { table-layout:fixed; }
+body.page-h_carwash_sales_report.sr2 .extra-table .di-inp.txt { text-align:left; font-family:var(--f) !important; }
+
+/* ═══ Carwash-specific layout on top of the H skin ═══ */
+body.page-h_carwash_sales_report.sr2 .cw-main-grid { display:grid !important; grid-template-columns:372px 292px minmax(0,1fr) !important; grid-template-areas:"sum cash main"; gap:18px !important; align-items:start; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-sum  { grid-area:sum; order:0 !important; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-cash { grid-area:cash; min-width:0; }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .cw-col-main { grid-area:main; min-width:0; }
+@media (max-width:2049px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:372px minmax(0,1fr) !important; grid-template-areas:"sum main" "sum cash"; } }
+@media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid { grid-template-columns:1fr !important; grid-template-areas:"sum" "main" "cash"; } }
+body.page-h_carwash_sales_report.sr2 .cw-main-grid > .sr-wrap { height:min(calc(100vh - 104px), 760px); }
+@media (max-width:1180px) { body.page-h_carwash_sales_report.sr2 .cw-main-grid > .sr-wrap { height:auto; } }
+body.page-h_carwash_sales_report.sr2 .sr2-bar .sr-controls { margin:0 !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar button[onclick="saveAll()"] { display:none !important; }
+/* cards (Cash breakdown / Transactions / Marketing) */
+body.page-h_carwash_sales_report.sr2 .sr-section.sr2-dine { margin-bottom:16px !important; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title { display:flex !important; align-items:center; gap:8px; }
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title::before { content:''; width:9px; height:9px; border-radius:50%; background:rgba(255,255,255,.85); }
+body.page-h_carwash_sales_report.sr2 .sr2-dine .sr-section-title.dark-gold { background:var(--neg) !important; color:#fff !important; }
+body.page-h_carwash_sales_report.sr2-dark .sr2-dine .sr-section-title.dark-gold { color:#140d0d !important; }
+/* Transactions table: text columns left, numbers right, sensible widths */
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(2), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(3), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(4), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(9), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(10) { text-align:left !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(1) { width:42px; text-align:center !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(2) { width:11%; } body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(3) { width:19%; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(4) { width:11%; } body.page-h_carwash_sales_report.sr2 #tx-table { table-layout:auto !important; width:100% !important; min-width:0 !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th { white-space:nowrap !important; width:auto; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(1) { width:42px; text-align:center !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(5), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(6), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(7), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(8) { min-width:80px; white-space:normal !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(9) { min-width:98px; }
+body.page-h_carwash_sales_report.sr2 #tx-table td:nth-child(11), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(11) { width:40px; }
+body.page-h_carwash_sales_report.sr2 #tx-table input.txt, body.page-h_carwash_sales_report.sr2 #tx-table input.tx-service { text-overflow:clip; }
+body.page-h_carwash_sales_report.sr2 .di-inp.txt, body.page-h_carwash_sales_report.sr2 .di-inp.tx-service, body.page-h_carwash_sales_report.sr2 select.di-inp { text-align:left !important; font-family:var(--f) !important; }
+body.page-h_carwash_sales_report.sr2 .tx-no { color:var(--mut); font:700 .76rem var(--m); }
+body.page-h_carwash_sales_report.sr2 .di-inp[readonly] { background:transparent !important; border-color:transparent !important; }
+body.page-h_carwash_sales_report.sr2 .di-table tfoot td { white-space:nowrap; }
+/* Marketing rows */
+body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr { background:var(--inp) !important; border-top:1px solid var(--line); border-bottom:1px solid var(--line) !important; padding:0 12px; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr span { border:0 !important; color:var(--mut) !important; font:800 .56rem var(--f) !important; letter-spacing:.09em; padding:9px 4px !important; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(2), body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(4) { text-align:right; }
+body.page-h_carwash_sales_report.sr2 .mkt-row { border-bottom:1px solid var(--line) !important; padding:3px 12px; background:none !important; }
+body.page-h_carwash_sales_report.sr2 .mkt-row .btn-del-row { margin:0 !important; justify-self:center; }
+body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; background:var(--accbg) !important; border:0 !important; padding:0 12px; }
+body.page-h_carwash_sales_report.sr2 .mkt-footer span { border:0 !important; color:var(--acc) !important; font:800 .82rem var(--m) !important; padding:10px 4px !important; }
+body.page-h_carwash_sales_report.sr2 .mkt-footer span:first-child { font-family:var(--f) !important; letter-spacing:.14em; }
+body.page-h_carwash_sales_report.sr2 .mkt-footer span:nth-child(2) { text-align:right; }
+/* Total commission chip */
+body.page-h_carwash_sales_report.sr2 .total-commission-box { display:flex; align-items:center; justify-content:space-between; gap:14px; background:var(--negbg) !important; border:1px solid var(--line) !important; border-radius:14px !important; padding:12px 16px !important; margin:0 0 16px !important; box-shadow:none !important; }
+body.page-h_carwash_sales_report.sr2 .total-commission-box .label { color:var(--neg) !important; font:800 .68rem var(--f) !important; letter-spacing:.1em; }
+body.page-h_carwash_sales_report.sr2 .total-commission-box .value { color:var(--neg) !important; font:800 1rem var(--m) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-grid#subsec-row1 { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+body.page-h_carwash_sales_report.sr2 .sub-col .sub-inp { min-width:0; }
+body.page-h_carwash_sales_report.sr2 .sr2-g .sr-row.tan .sr-label { color:var(--ink) !important; }
+body.page-h_carwash_sales_report.sr2 .locked-banner { border-radius:12px; }
+body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
+</style>
+<script>
+// Light / Dark (same as the H Sales Report). Remembered per browser. Design only.
+(function () {
+  var cur = 'sr2-light';
+  try { var sv = localStorage.getItem('hCwSr2Theme'); if (sv === 'sr2-light' || sv === 'sr2-dark') cur = sv; } catch (e) {}
+  function apply() {
+    document.body.classList.remove('sr-soft', 'sr-dark', 'sr-orig', 'sr2-light', 'sr2-dark');
+    document.body.classList.add('sr2', cur);
+    var b = document.getElementById('srThemeBtn'); if (b) b.textContent = cur === 'sr2-dark' ? '☀ Light' : '🌙 Dark';
+  }
+  window.srCycleTheme = function () {
+    cur = cur === 'sr2-dark' ? 'sr2-light' : 'sr2-dark';
+    try { localStorage.setItem('hCwSr2Theme', cur); } catch (e) {}
+    apply();
+  };
+  // ‹ › buttons next to the date
+  window.srStepDate = function (d) {
+    var i = document.querySelector('.sr-controls input[type=date]');
+    if (!i || !i.value) return;
+    var t = new Date(i.value + 'T00:00:00'); t.setDate(t.getDate() + d);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    i.value = t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate());
+    i.dispatchEvent(new Event('change', {bubbles: true}));
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    var ctl = document.querySelector('.sr-controls');
+    var btn = document.createElement('button'); btn.type = 'button'; btn.id = 'srThemeBtn'; btn.title = 'Switch Light / Dark';
+    btn.onclick = window.srCycleTheme;
+    if (ctl) ctl.appendChild(btn); else document.body.appendChild(btn);
+    apply();
+  });
+  document.body && document.body.classList.add('sr2', cur);
+  apply();
+})();
+</script>
+
 <!-- Header -->
 <div class="cw-header-card">
   <div>
     <div class="eyebrow">Hero Carwash · Sales</div>
-    <div class="title">🚗 Hero Carwash Daily Sales Report</div>
+    <div class="title">Daily Sales Report</div>
     <div class="subtitle">Cash Breakdown + Transactions · Commission &amp; Net Sales auto-calculated</div>
   </div>
   <span style="background:rgba(255,255,255,.15);color:#fff;padding:5px 14px;border-radius:20px;font-family:var(--font-m);font-size:.65rem;font-weight:600;align-self:flex-start">📌 HERO CARWASH</span>
@@ -638,6 +1029,7 @@ include '../layout.php';
 </div>
 <?php endif; ?>
 
+<div class="sr2-bar">
 <!-- Opening / Closing Cashier -->
 <div class="sr-oc-bar">
   <div class="sr-oc-field">
@@ -653,7 +1045,9 @@ include '../layout.php';
 <!-- Controls -->
 <div class="sr-controls">
   <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button type="button" class="sr2-step prev" onclick="srStepDate(-1)" title="Previous day">‹</button>
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
+    <button type="button" class="sr2-step next" onclick="srStepDate(1)" title="Next day">›</button>
     <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
     <a href="h_carwash_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <a href="carwash_services.php" class="btn btn-ghost">⚙ Manage Services</a>
@@ -685,98 +1079,93 @@ include '../layout.php';
   <?php endif; ?>
 </div>
 
-<style>
-.cw-main-grid.cw-main-grid.cw-main-grid { grid-template-columns:340px 310px minmax(0,1fr); }
-@media (max-width:1300px) { .cw-main-grid.cw-main-grid.cw-main-grid { grid-template-columns:340px 310px; } .cw-main-grid > div:last-child { grid-column:1 / -1; } }
-@media (max-width:1100px) { .cw-main-grid.cw-main-grid.cw-main-grid { grid-template-columns:1fr; } }
-</style>
+</div><!-- /.sr2-bar -->
+
 <div class="cw-main-grid">
 <!-- ══════════════════════════════════════════════════════════
      LEFT COLUMN: Summary Report (top, no scrolling)
 ════════════════════════════════════════════════════════════ -->
-<div>
+<div class="sr-wrap cw-col-sum">
+<div class="sr-card">
+<div class="sr2-sumhead"><span>Summary report</span><span><?= date('D, M j, Y', strtotime($fDate)) ?></span></div>
 
-  <!-- ══════════════════════════════════════════════════════
-       SUMMARY REPORT
-  ═══════════════════════════════════════════════════════ -->
-  <div class="sr-card">
-    <div class="sr-title-row"><div class="sr-main-title">Summary Report</div></div>
-
-    <div class="sr-row" style="background:#f8f9fb">
-      <div class="sr-label" style="text-align:left;flex:1">For</div>
-      <div class="sr-value-wrap"><span class="sr-input readout" style="font-size:.78rem"><?= date('n/j/Y', strtotime($fDate)) ?></span></div>
-    </div>
-
-    <div class="sr-row tan">
-      <div class="sr-label">Gross Sales <span style="font-size:.62rem;opacity:.7">(auto: POS Reading − Staff CF)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gross_sales" value="<?= $fmt($grossSalesCalc) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row tan">
-      <div class="sr-label">Staff CF <span style="font-size:.62rem;opacity:.7">(auto: Total Commission Fee 25%)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="staff_cf" value="<?= $fmt($txTotalCommission) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row tan">
-      <div class="sr-label">Sold GC</div>
-      <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="sold_gc" value="<?= $v('sold_gc') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-    </div>
-    <div class="sr-row tan">
-      <div class="sr-label">POS Reading <span style="font-size:.62rem;opacity:.7">(auto: Total Price + Marketing)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="pos_reading" value="<?= $fmt($posReadingCalc) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row pink-val">
-      <div class="sr-label">Expenses <span style="font-size:.62rem;opacity:.7">(auto from Expenses)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="expenses" value="<?= $fmt($expensesTotal) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row pink-val">
-      <div class="sr-label">Unpaids <span style="font-size:.62rem;opacity:.7">(auto from Unpaids)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="unpaids" value="<?= $fmt($unpaidsTotal) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row pink-val">
-      <div class="sr-label">Discounts <span style="font-size:.62rem;opacity:.7">(auto from Discount col)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="discounts" value="<?= $fmt($txTotalDiscount) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row pink-val">
-      <div class="sr-label">Marketing Expense <span style="font-size:.62rem;opacity:.7">(auto from Marketing)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_expense" value="<?= $fmt($mktAmountTotal) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row" style="background:#eef2f7">
-      <div class="sr-label">QR/Palawan Pay</div>
-      <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="qr_palawan_pay" value="<?= $v('qr_palawan_pay') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-    </div>
-    <div class="sr-row" style="background:#eef2f7">
-      <div class="sr-label">Card Payments</div>
-      <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="card_payments" value="<?= $v('card_payments') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-    </div>
-
-    <div class="sr-row net">
-      <div class="sr-label">Net Cash</div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_cash" value="<?= $fmt($netCashCalc) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row coh">
-      <div class="sr-label">COH (Cash on Hand) <span style="font-size:.62rem;opacity:.7">(auto from Cash Breakdown)</span></div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="coh" value="<?= $fmt($cashTotal) ?>" readonly tabindex="-1"></div>
-    </div>
-    <div class="sr-row short">
-      <div class="sr-label">(Short)Over</div>
-      <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="short_over" value="<?= $fmt($shortOverCalc) ?>" readonly tabindex="-1"></div>
-    </div>
-
-    <div class="sr-row" style="flex-direction:column;align-items:stretch;background:#f8f9fb">
-      <div class="sr-label" style="text-align:left;padding-right:0;margin-bottom:6px">Remarks</div>
-      <textarea class="sr-remarks" id="remarks" placeholder="Optional notes…"><?= htmlspecialchars($vs('remarks')) ?></textarea>
-    </div>
+<div class="sr2-g" style="--n:4">
+  <div class="sr2-gh">Sales build-up<span id="cw2-sum-gross"></span></div>
+  <div class="sr-row tan">
+    <div class="sr-label">Gross Sales <span>(auto: POS Reading − Staff CF)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gross_sales" value="<?= $fmt($grossSalesCalc) ?>" readonly tabindex="-1"></div>
   </div>
-
-  <div style="font-family:var(--font-h);font-size:.68rem;color:#b91c1c;font-style:italic;margin-top:10px">
-    Only the gray/editable cells need to be filled out — everything else auto-calculates.
+  <div class="sr-row tan">
+    <div class="sr-label">Staff CF <span>(auto: Total Commission Fee 25%)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="staff_cf" value="<?= $fmt($txTotalCommission) ?>" readonly tabindex="-1"></div>
   </div>
+  <div class="sr-row tan">
+    <div class="sr-label">Sold GC</div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="sold_gc" value="<?= $v('sold_gc') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+  </div>
+  <div class="sr-row tan">
+    <div class="sr-label">POS Reading <span>(auto: Total Price + Marketing)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="pos_reading" value="<?= $fmt($posReadingCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+</div>
 
+<div class="sr2-g" style="--n:2">
+  <div class="sr2-gh">Swipe breakdown<span id="cw2-sum-swipe"></span></div>
+  <div class="sr-row">
+    <div class="sr-label">QR/Palawan Pay</div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="qr_palawan_pay" value="<?= $v('qr_palawan_pay') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+  </div>
+  <div class="sr-row">
+    <div class="sr-label">Card Payments</div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="card_payments" value="<?= $v('card_payments') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+  </div>
+</div>
+
+<div class="sr2-g" style="--n:4">
+  <div class="sr2-gh neg">Less from Gross Sales → Net Cash<span id="cw2-sum-less"></span></div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Expenses <span>(auto from Expenses)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="expenses" value="<?= $fmt($expensesTotal) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Unpaids <span>(auto from Unpaids)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="unpaids" value="<?= $fmt($unpaidsTotal) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Discounts <span>(auto from Discount col)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="discounts" value="<?= $fmt($txTotalDiscount) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Marketing Expense <span>(auto from Marketing)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_expense" value="<?= $fmt($mktAmountTotal) ?>" readonly tabindex="-1"></div>
+  </div>
+</div>
+
+<div class="sr2-hero">
+  <div class="sr-row net">
+    <div class="sr-label">Net Cash</div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_cash" value="<?= $fmt($netCashCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row coh">
+    <div class="sr-label">COH (Cash on Hand) <span>(auto from Cash Breakdown)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="coh" value="<?= $fmt($cashTotal) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row short" data-state="<?= $shortOverCalc < -0.004 ? 'short' : ($shortOverCalc > 0.004 ? 'over' : 'tally') ?>">
+    <div class="sr-label">(Short)Over</div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="short_over" value="<?= $fmt($shortOverCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+</div>
+
+<div class="sr2-rem"><label for="remarks">Remarks</label>
+<textarea class="sr-remarks" id="remarks" rows="3" placeholder="Optional notes…"><?= htmlspecialchars($vs('remarks')) ?></textarea>
+</div>
+</div>
 </div>
 
 <!-- ══ MIDDLE COLUMN: Cash Breakdown (right beside the Summary Report) ══ -->
-<div>
+<div class="cw-col-cash">
 
-  <div class="sr-section">
+  <div class="sr-section sr2-dine">
     <div class="sr-section-title dark-red">Cash Breakdown</div>
     <div style="overflow-x:auto">
     <table class="di-table cash-table" id="cash-table">
@@ -811,9 +1200,9 @@ include '../layout.php';
 <!-- ══════════════════════════════════════════════════════════
      RIGHT COLUMN: Transactions + Expenses/Unpaids/Marketing
 ════════════════════════════════════════════════════════════ -->
-<div>
+<div class="cw-col-main">
 
-  <div class="sr-section">
+  <div class="sr-section sr2-dine">
     <div class="sr-section-title dark-red">Transactions</div>
     <div style="overflow-x:auto">
     <table class="di-table" id="tx-table">
@@ -888,7 +1277,7 @@ include '../layout.php';
       foreach ($subsec1 as $sec => $label):
           $secRows = $details[$sec] ?? [['particular'=>'','amount'=>0]];
       ?>
-      <div class="sub-col" data-section="<?= $sec ?>">
+      <div class="sub-col sr2-out" data-section="<?= $sec ?>">
         <div class="sub-col-title"><?= $label ?></div>
         <div class="sub-col-hdr"><span>Particular</span><span>Amount</span><span></span></div>
         <div class="sub-rows">
@@ -913,7 +1302,7 @@ include '../layout.php';
   <!-- ══════════════════════════════════════════════════════
        MARKETING
   ═══════════════════════════════════════════════════════ -->
-  <div class="sr-section">
+  <div class="sr-section sr2-dine">
     <div class="sr-section-title dark-gold">Marketing</div>
     <div class="mkt-hdr"><span>Particular</span><span>Amount</span><span>Staff</span><span>Commission</span><span></span></div>
     <div id="mkt-rows">
@@ -1642,4 +2031,57 @@ document.addEventListener('DOMContentLoaded', function () {
     chip.style.cssText = 'font-family:var(--font-m);font-size:.72rem;font-weight:700;color:var(--accent);padding:6px 10px';
     sb.replaceWith(chip); }
 });
+</script>
+
+<script>
+// New design helpers: Short/Over colour state + group subtotals. Reads the figures the page already calculates (no formulas changed).
+(function () {
+  function num(id) { var e = document.getElementById(id); if (!e) return 0; var v = parseFloat(String(e.value != null && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
+  function fmt(n) { return '₱' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+  function tick() {
+    var a = document.getElementById('cw2-sum-gross'); if (a) a.textContent = 'Gross ' + fmt(num('gross_sales'));
+    var b = document.getElementById('cw2-sum-swipe'); if (b) b.textContent = fmt(num('qr_palawan_pay') + num('card_payments'));
+    var c = document.getElementById('cw2-sum-less'); if (c) c.textContent = '− ' + fmt(num('expenses') + num('unpaids') + num('discounts') + num('marketing_expense'));
+    var so = document.getElementById('short_over'), row = so && so.closest('.sr-row.short');
+    if (row) { var v = num('short_over'); row.setAttribute('data-state', v < -0.004 ? 'short' : (v > 0.004 ? 'over' : 'tally')); }
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var orig = window.recalc;
+    if (typeof orig === 'function') window.recalc = function () { var r = orig.apply(this, arguments); tick(); return r; };
+    tick();
+    document.addEventListener('input', function () { setTimeout(tick, 0); }, true);
+    setInterval(tick, 1500);
+  });
+})();
+</script>
+
+<script>
+// Transactions: every text column (Plate No., Services, Staff, Remarks) widens to fit its longest entry, so nothing is cut off.
+(function () {
+  var COLS = [2, 3, 4, 10];   // 1-based: plate, services, staff, remarks
+  var ctx = document.createElement('canvas').getContext('2d');
+  function fit() {
+    var tbl = document.getElementById('tx-table'); if (!tbl) return;
+    COLS.forEach(function (c) {
+      var th = tbl.querySelector('thead th:nth-child(' + c + ')'); if (!th) return;
+      var w = 0;
+      tbl.querySelectorAll('tbody tr').forEach(function (tr) {
+        var inp = tr.children[c - 1] && tr.children[c - 1].querySelector('input'); if (!inp) return;
+        ctx.font = getComputedStyle(inp).font;
+        var t = (inp.value || inp.placeholder || '');
+        w = Math.max(w, ctx.measureText(t).width);
+      });
+      ctx.font = '800 10px system-ui'; w = Math.max(w, ctx.measureText(th.textContent).width + 8);
+      th.style.minWidth = Math.ceil(w + 28) + 'px';   // + cell padding and input padding
+    });
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    fit();
+    document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('#tx-table')) fit(); }, true);
+    document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('#tx-table')) setTimeout(fit, 0); }, true);
+    var body = document.getElementById('tx-body');
+    if (body && window.MutationObserver) new MutationObserver(function () { setTimeout(fit, 0); }).observe(body, {childList: true});
+    window.addEventListener('load', fit); setTimeout(fit, 400); setInterval(fit, 2000);   // service picks / fonts loading
+  });
+})();
 </script>
