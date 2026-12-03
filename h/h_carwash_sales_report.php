@@ -963,6 +963,30 @@ body.page-h_carwash_sales_report.sr2 .di-inp.txt, body.page-h_carwash_sales_repo
 body.page-h_carwash_sales_report.sr2 .tx-no { color:var(--mut); font:700 .76rem var(--m); }
 body.page-h_carwash_sales_report.sr2 .di-inp[readonly] { background:transparent !important; border-color:transparent !important; }
 body.page-h_carwash_sales_report.sr2 .di-table tfoot td { white-space:nowrap; }
+/* ═══ Transactions: real spreadsheet (Excel-style) grid ═══ */
+body.page-h_carwash_sales_report.sr2 { --xl-grid:#c9d0d9; --xl-head:#eef1f5; --xl-sel:#1f7a4d; }
+body.page-h_carwash_sales_report.sr2-dark { --xl-grid:#3b4352; --xl-head:#1d232d; --xl-sel:#4ade80; }
+body.page-h_carwash_sales_report.sr2 #tx-table { border-collapse:collapse !important; border-spacing:0 !important; border:1px solid var(--xl-grid) !important; table-layout:fixed !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table th { background:var(--xl-head) !important; color:var(--ink) !important; border:1px solid var(--xl-grid) !important; text-align:center !important; padding:7px 6px !important; font-size:.6rem !important; font-weight:800 !important; letter-spacing:.04em !important; white-space:normal !important; text-transform:uppercase; }
+body.page-h_carwash_sales_report.sr2 #tx-table td { border:1px solid var(--xl-grid) !important; padding:0 !important; height:30px; background:transparent !important; position:relative; }
+body.page-h_carwash_sales_report.sr2 #tx-table tbody tr:hover td { background:transparent !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table tbody tr:nth-child(even) td { background:rgba(127,127,127,.045) !important; }
+/* row-number column looks like Excel's row header */
+body.page-h_carwash_sales_report.sr2 #tx-table td.tx-no { background:var(--xl-head) !important; color:var(--mut); font-weight:700; text-align:center !important; width:42px; }
+/* inputs fill the whole cell: no boxes, no rounding */
+body.page-h_carwash_sales_report.sr2 #tx-table .di-inp { background:transparent !important; border:0 !important; border-radius:0 !important; box-shadow:none !important; height:30px; width:100% !important; padding:0 8px !important; margin:0; outline:0; }
+body.page-h_carwash_sales_report.sr2 #tx-table select.di-inp { padding:0 4px !important; appearance:auto; }
+body.page-h_carwash_sales_report.sr2 #tx-table .di-inp[readonly] { background:transparent !important; border:0 !important; color:var(--ink) !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table .di-inp:hover { border:0 !important; }
+/* selected cell = green outline, like Excel */
+body.page-h_carwash_sales_report.sr2 #tx-table td:focus-within { outline:2px solid var(--xl-sel); outline-offset:-2px; z-index:1; }
+body.page-h_carwash_sales_report.sr2 #tx-table .di-inp:focus { background:var(--card) !important; border:0 !important; box-shadow:none !important; }
+/* delete button: small, quiet, centered in its cell */
+body.page-h_carwash_sales_report.sr2 #tx-table td:last-child { text-align:center; width:36px; background:var(--xl-head) !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table .btn-del-row { width:20px; height:20px; margin:0 auto; border-radius:3px !important; opacity:.5; }
+/* total row: bold with a heavier top rule */
+body.page-h_carwash_sales_report.sr2 #tx-table tfoot td { border:1px solid var(--xl-grid) !important; border-top:2px solid var(--ink) !important; background:var(--xl-head) !important; color:var(--ink) !important; font:800 .85rem var(--m) !important; padding:7px 8px !important; text-align:right !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table tfoot td.total-label { text-align:left !important; letter-spacing:.14em; font-family:var(--f) !important; }
 /* Marketing rows */
 body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr { background:var(--inp) !important; border-top:1px solid var(--line); border-bottom:1px solid var(--line) !important; padding:0 12px; }
