@@ -129,6 +129,7 @@ include '../layout.php';
 .cws { max-width: 880px; margin: 0 auto; }
 
 .cws-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+.cws-head > div:first-child { flex:1 1 320px; min-width:0; }
 .cws-head h1 { font-size:1.25rem; font-weight:600; letter-spacing:-.03em; line-height:1.2; }
 .cws-head p  { font-family:var(--font-m); font-size:.7rem; color:var(--subtext); margin-top:4px; }
 .cws-head-right { display:flex; align-items:center; gap:12px; }
@@ -153,21 +154,47 @@ include '../layout.php';
   background:#fff; color:var(--text); font-family:var(--font-m); font-size:.78rem; outline:none;
   transition:border-color .15s, box-shadow .15s;
 }
+.cws-catwrap .cws-field { padding-right:28px; }
 .cws-field:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,123,92,.1); }
 .cws-field::placeholder { color:var(--subtext); opacity:.65; }
 
-/* Toolbar */
-.cws-toolbar { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
-.cws-chips { display:flex; gap:6px; flex-wrap:wrap; flex:1; min-width:0; }
+/* Toolbar / filter */
+.cws-toolbar { display:flex; align-items:center; gap:14px; padding:12px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.cws-filterbar { display:flex; align-items:center; gap:10px; flex:1; min-width:0; flex-wrap:wrap; }
+.cws-filter-label { display:inline-flex; align-items:center; gap:6px; font-family:var(--font-m); font-size:.62rem; text-transform:uppercase; letter-spacing:.09em; color:var(--subtext); }
+.cws-chips { display:flex; gap:8px; flex-wrap:wrap; min-width:0; }
 .cws-chip {
-  border:1px solid var(--border); background:#fff; color:var(--subtext2); border-radius:999px;
-  padding:4px 11px; font-family:var(--font-m); font-size:.66rem; cursor:pointer; transition:all .15s;
+  display:inline-flex; align-items:center; gap:8px; padding:6px 8px 6px 12px;
+  border:1px solid var(--border2); background:#fff; color:var(--text); border-radius:8px;
+  font-family:var(--font-h); font-size:.74rem; font-weight:600; letter-spacing:-.01em;
+  cursor:pointer; user-select:none; box-shadow:0 1px 2px rgba(0,0,0,.07); transition:all .15s;
 }
-.cws-chip:hover { border-color:var(--border2); color:var(--text); }
-.cws-chip.on { background:var(--text); border-color:var(--text); color:#fff; }
+.cws-chip .n { font-family:var(--font-m); font-size:.64rem; font-weight:500; min-width:20px; text-align:center; padding:1px 6px; border-radius:5px; background:var(--surf3); color:var(--subtext2); transition:all .15s; }
+.cws-chip:hover { border-color:var(--accent); color:var(--accent); background:rgba(15,123,92,.05); transform:translateY(-1px); box-shadow:0 3px 8px rgba(15,123,92,.16); }
+.cws-chip:active { transform:translateY(0); box-shadow:0 1px 2px rgba(0,0,0,.07); }
+.cws-chip:focus-visible { outline:none; box-shadow:0 0 0 3px rgba(15,123,92,.28); }
+.cws-chip.on { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 2px 6px rgba(15,123,92,.32); }
+.cws-chip.on .n { background:rgba(255,255,255,.22); color:#fff; }
+.cws-chip.on:hover { background:#0a6649; border-color:#0a6649; color:#fff; transform:none; }
 .cws-search { position:relative; width:210px; }
 .cws-search svg { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--subtext); pointer-events:none; }
 .cws-search input { padding-left:30px; }
+
+/* Category dropdown (replaces the browser's native datalist popup) */
+.cws-catwrap { position:relative; }
+.cws-catwrap .caret { position:absolute; right:9px; top:50%; transform:translateY(-50%); color:var(--subtext); pointer-events:none; transition:transform .15s, color .15s; }
+.cws-catwrap.open .caret { transform:translateY(-50%) rotate(180deg); color:var(--accent); }
+.cws-pop { position:fixed; z-index:10000; display:block; background:#fff; border:1px solid var(--border); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06); padding:5px; max-height:264px; overflow-y:auto; }
+.cws-pop[hidden] { display:none; }
+.cws-pop-label { padding:6px 10px 4px; font-family:var(--font-m); font-size:.58rem; text-transform:uppercase; letter-spacing:.1em; color:var(--subtext); }
+.cws-opt { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:7px; cursor:pointer; font-family:var(--font-m); font-size:.72rem; text-transform:uppercase; letter-spacing:.03em; color:var(--text); }
+.cws-opt .chk { width:14px; flex:none; display:inline-flex; color:var(--accent); }
+.cws-opt .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cws-opt .c { color:var(--subtext); font-size:.64rem; }
+.cws-opt:hover, .cws-opt.act { background:var(--surf3); }
+.cws-opt.cur { font-weight:600; }
+.cws-opt.new { text-transform:none; color:var(--accent); background:rgba(15,123,92,.06); margin-top:3px; }
+.cws-opt.new:hover, .cws-opt.new.act { background:rgba(15,123,92,.13); }
 
 /* Column headers */
 .cws-cols { padding-top:8px; padding-bottom:8px; border-bottom:1px solid var(--border); font-family:var(--font-m); font-size:.6rem; text-transform:uppercase; letter-spacing:.08em; color:var(--subtext); }
@@ -183,7 +210,7 @@ include '../layout.php';
 }
 .cws-row:hover .cws-inp { border-color:var(--border); }
 .cws-inp:focus { border-color:var(--accent) !important; background:#fff; box-shadow:0 0 0 3px rgba(15,123,92,.1); }
-.cws-inp.cat   { font-family:var(--font-m); font-size:.68rem; color:var(--subtext2); text-transform:uppercase; letter-spacing:.04em; }
+.cws-inp.cat   { padding-right:28px; font-family:var(--font-m); font-size:.68rem; color:var(--subtext2); text-transform:uppercase; letter-spacing:.04em; }
 .cws-inp.price { font-family:var(--font-m); font-size:.8rem; text-align:right; padding-left:22px; -moz-appearance:textfield; }
 .cws-inp.price::-webkit-outer-spin-button, .cws-inp.price::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
 .cws-price-wrap { position:relative; }
@@ -241,9 +268,9 @@ include '../layout.php';
 
     <!-- Add new service (same column grid as the list) -->
     <div class="cws-grid cws-add">
-      <div class="c-cat">
-        <input type="text" id="add-category" class="cws-field" list="cws-category-list" placeholder="Category" aria-label="Category" autocomplete="off">
-        <datalist id="cws-category-list"></datalist>
+      <div class="c-cat cws-catwrap">
+        <input type="text" id="add-category" class="cws-field" placeholder="Category" aria-label="Category" autocomplete="off">
+        <svg class="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
       </div>
       <input type="text" id="add-name" class="cws-field c-name" placeholder="New service name" aria-label="Service name" autocomplete="off">
       <input type="number" id="add-price" class="cws-field" step="0.01" min="0" inputmode="decimal" placeholder="Price" aria-label="Price" style="text-align:right">
@@ -256,7 +283,10 @@ include '../layout.php';
 
     <!-- Filter chips + search -->
     <div class="cws-toolbar">
-      <div class="cws-chips" id="cws-chips"></div>
+      <div class="cws-filterbar">
+        <span class="cws-filter-label"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.5V19l4 2v-8.5L22 3z"/></svg>Filter</span>
+        <div class="cws-chips" id="cws-chips" role="group" aria-label="Filter by category"></div>
+      </div>
       <div class="cws-search">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
         <input type="text" id="cws-search-input" class="cws-field" placeholder="Search services" aria-label="Search services" autocomplete="off">
@@ -281,6 +311,8 @@ include '../layout.php';
 
   const ICON_EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   const ICON_EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.1 10.1 0 0 1 12 19c-6.4 0-10-7-10-7a18 18 0 0 1 5.1-5.9M9.9 4.2A9.7 9.7 0 0 1 12 4c6.4 0 10 7 10 7a18 18 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
+  const ICON_CARET = '<svg class="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+  const ICON_CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
   const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
 
   const $body  = document.getElementById('cws-body');
@@ -380,22 +412,124 @@ include '../layout.php';
     return out;
   }
 
+  function catCounts() {
+    const m = new Map();
+    state.services.forEach(s => { const c = s.category.trim(); if (c) m.set(c, (m.get(c) || 0) + 1); });
+    return m;
+  }
+
   function renderChips() {
-    const cats = categories();
+    const counts = catCounts();
+    const cats = [...counts.keys()];
     if (state.filter !== 'All' && !cats.includes(state.filter)) state.filter = 'All';
     $chips.innerHTML = '';
     ['All'].concat(cats).forEach(c => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'cws-chip' + (c === state.filter ? ' on' : '');
-      b.textContent = c === 'All' ? 'All (' + state.services.length + ')' : c;
+      b.setAttribute('aria-pressed', c === state.filter ? 'true' : 'false');
+      b.title = c === 'All' ? 'Show all services' : 'Show only ' + c;
+      const t = document.createElement('span'); t.textContent = c;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = c === 'All' ? state.services.length : counts.get(c);
+      b.append(t, n);
       b.onclick = () => { state.filter = c; renderChips(); renderRows(); };
       $chips.appendChild(b);
     });
-    const dl = document.getElementById('cws-category-list');
-    dl.innerHTML = '';
-    cats.forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
   }
+
+  /* ── Category dropdown ─────────────────────────────────
+     Lists every category (not just ones matching the text),
+     pick with mouse or arrow keys, or type a brand-new one. */
+  const $pop = document.createElement('div');
+  $pop.className = 'cws-pop'; $pop.hidden = true; $pop.setAttribute('role', 'listbox');
+  document.body.appendChild($pop);
+  let pk = null;   // { input, wrap, items, idx }
+
+  function openPicker(input) {
+    pk = { input: input, wrap: input.parentElement, items: [], idx: -1 };
+    pk.wrap.classList.add('open');
+    renderPicker(true);
+    $pop.hidden = false;
+    positionPicker();
+  }
+  function closePicker() {
+    if (!pk) return;
+    pk.wrap.classList.remove('open');
+    pk = null; $pop.hidden = true;
+  }
+  function renderPicker(initial) {
+    const val = pk.input.value.trim(), low = val.toLowerCase();
+    const counts = catCounts(), all = [...counts.keys()];
+    const exact = all.find(c => c.toLowerCase() === low);
+    // holding a real category (or empty) → show all of them; typing something else → narrow the list
+    const list = (!val || exact) ? all : all.filter(c => c.toLowerCase().includes(low));
+    pk.items = list.map(c => ({ value: c, count: counts.get(c), cur: c === exact }));
+    if (val && !exact) pk.items.push({ value: val, isNew: true });
+    pk.idx = initial ? pk.items.findIndex(i => i.cur) : -1;
+
+    $pop.innerHTML = '';
+    if (list.length) $pop.appendChild(el('div', { className: 'cws-pop-label', textContent: 'Categories' }));
+    pk.items.forEach((it, i) => {
+      const d = el('div', { className: 'cws-opt' + (it.cur ? ' cur' : '') + (it.isNew ? ' new' : '') });
+      d.setAttribute('role', 'option');
+      if (it.isNew) d.innerHTML = '<span class="chk">+</span><span class="t"></span>';
+      else d.innerHTML = '<span class="chk">' + (it.cur ? ICON_CHECK : '') + '</span><span class="t"></span><span class="c"></span>';
+      d.querySelector('.t').textContent = it.isNew ? 'Use “' + it.value + '” as a new category' : it.value;
+      if (!it.isNew) d.querySelector('.c').textContent = it.count;
+      d.addEventListener('mousedown', e => { e.preventDefault(); pickItem(it); });   // mousedown keeps the input focused
+      $pop.appendChild(d);
+    });
+    paintActive();
+  }
+  function paintActive() {
+    [...$pop.querySelectorAll('.cws-opt')].forEach((d, i) => d.classList.toggle('act', i === pk.idx));
+    const a = $pop.querySelector('.cws-opt.act'); if (a) a.scrollIntoView({ block: 'nearest' });
+  }
+  function positionPicker() {
+    if (!pk) return;
+    const r = pk.input.getBoundingClientRect();
+    const w = Math.max(r.width, 240);
+    $pop.style.width = w + 'px';
+    $pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+    const h = $pop.offsetHeight;
+    const below = r.bottom + 6, fits = below + h <= window.innerHeight - 8;
+    $pop.style.top = (fits || r.top - h - 6 < 8 ? below : r.top - h - 6) + 'px';
+  }
+  function pickItem(it) {
+    const input = pk.input, isAdd = input.id === 'add-category';
+    input.value = it.value;
+    closePicker();
+    input.dispatchEvent(new Event('input',  { bubbles: true }));   // existing handlers update state + auto-save
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (isAdd) document.getElementById('add-name').focus();
+  }
+  function attachPicker(input) {
+    input.addEventListener('focus', () => { if (!pk || pk.input !== input) { closePicker(); openPicker(input); } });
+    input.addEventListener('click', () => { if (!pk) openPicker(input); });          // re-open after Esc
+    input.addEventListener('input', () => {
+      if (!pk || pk.input !== input) openPicker(input);
+      renderPicker(false); positionPicker();
+    });
+    input.addEventListener('blur', () => { if (pk && pk.input === input) closePicker(); });
+    input.addEventListener('keydown', e => {
+      if (!pk || pk.input !== input) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); e.stopImmediatePropagation(); openPicker(input); }
+        return;
+      }
+      const n = pk.items.length;
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        pk.idx = e.key === 'ArrowDown' ? (pk.idx + 1) % n : (pk.idx - 1 + n) % n;
+        paintActive();
+      } else if (e.key === 'Enter' && pk.idx >= 0) {
+        e.preventDefault(); e.stopImmediatePropagation(); pickItem(pk.items[pk.idx]);
+      } else if (e.key === 'Escape') {
+        e.stopImmediatePropagation(); closePicker();
+      } else if (e.key === 'Tab') { closePicker(); }
+    });
+  }
+  window.addEventListener('resize', closePicker);
+  window.addEventListener('scroll', e => { if (pk && !$pop.contains(e.target)) closePicker(); }, true);
 
   function el(tag, props, html) {
     const e = document.createElement(tag);
@@ -409,9 +543,10 @@ include '../layout.php';
     tr.dataset.id = s.id;
 
     const cat = el('input', { className: 'cws-inp cat', type: 'text', value: s.category });
-    cat.setAttribute('list', 'cws-category-list');
-    cat.setAttribute('aria-label', 'Category');
-    const catCell = el('div'); catCell.className = 'c-cat'; catCell.appendChild(cat);
+    cat.setAttribute('aria-label', 'Category'); cat.autocomplete = 'off';
+    const catCell = el('div', { className: 'c-cat cws-catwrap' });
+    catCell.appendChild(cat); catCell.insertAdjacentHTML('beforeend', ICON_CARET);
+    attachPicker(cat);   // registered first so its Enter/arrow handling wins
 
     const name = el('input', { className: 'cws-inp name c-name', type: 'text', value: s.name });
     name.setAttribute('aria-label', 'Service name');
@@ -438,7 +573,7 @@ include '../layout.php';
     });
 
     // category edits can move the row to another filter bucket — refresh once the field is committed
-    cat.addEventListener('change', () => { renderChips(); renderRows(); });
+    cat.addEventListener('change', () => { if (queue.get(s.id)) scheduleSave(s.id, true); renderChips(); renderRows(); });
 
     const acts = el('div', { className: 'cws-acts' });
     const tog = el('button', {
@@ -535,6 +670,7 @@ include '../layout.php';
     adding = false;
   }
 
+  attachPicker($addCat);
   document.getElementById('add-btn').onclick = addService;
   [$addCat, $addName, $addPrice].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addService(); } }));
   document.getElementById('cws-search-input').addEventListener('input', e => { state.q = e.target.value; renderRows(); });
