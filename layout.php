@@ -626,9 +626,6 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     <a href="<?= BASE_URL ?>/h/h_cogs_monitoring.php" class="nav-item <?= ($activePage==='h_cogs_monitoring')?'active':'' ?>">
       <span class="ni">📈</span> <?= isBranch() ? 'COGS Monitoring' : 'H COGS Monitoring' ?>
     </a>
-    <a href="<?= BASE_URL ?>/h/h_carwash_cogs.php" class="nav-item <?= ($activePage==='h_carwash_cogs')?'active':'' ?>">
-      <span class="ni">🚗</span> <?= isBranch() ? 'Carwash COGS' : 'H Carwash COGS' ?>
-    </a>
     <a href="<?= BASE_URL ?>/h/h_expenses.php" class="nav-item <?= ($activePage==='h_expenses')?'active':'' ?>">
       <span class="ni">🧾</span> <?= isBranch() ? 'Expenses' : 'H Expenses' ?>
     </a>

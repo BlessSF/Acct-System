@@ -118,7 +118,7 @@ foreach ($SERVICES as $grp => $items) {
     }
 }
 
-$MOP_OPTIONS = ['CASH', 'CARD', 'QR', 'GCash', 'Bank Transfer'];
+$MOP_OPTIONS = ['', 'CASH', 'CARD', 'QR', 'GCash', 'Bank Transfer'];   // '' = blank (no mode of payment chosen)
 // Which swipe bucket a mode of payment belongs to (CASH = in the drawer, CARD = card, everything else = QR/Palawan Pay).
 // Old rows saved as "Card - Cafe" are treated as CARD.
 function cwMopBucket($mop) {
@@ -228,7 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save_transaction
             $commission = ($price - $discount) * 0.25;
             $netSales   = $price - $commission;
             $ins->execute([CW_STORE, $reportDate, $r['plate_no']??null, $r['service']??null, $r['staff']??null,
-                $price, $discount, $commission, $netSales, $r['mop']??null, $r['remarks']??null, $i]);
+                $price, $discount, $commission, $netSales, trim((string)($r['mop']??'')), $r['remarks']??null, $i]);
         }
         logAudit($pdo, 'H', 'Carwash Sales Report', 'updated', $reportDate,
             'Updated Transactions rows (' . count($rows) . ' row' . (count($rows) === 1 ? '' : 's') . ')');
@@ -305,7 +305,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             if ($b === 'qr') $qrPalawanPay += (float)$mr['amt'];
             elseif ($b === 'card') $cardPayments += (float)$mr['amt'];
         }
-        // Card Payments can be typed in by hand (like the workbook); the typed amount wins over the MOP total
+        // QR/Palawan Pay and Card Payments can be typed in by hand; a typed amount wins over the MOP total
+        if (($_POST['qr_manual'] ?? '') === '1' && trim((string)($_POST['qr_palawan_pay'] ?? '')) !== '') {
+            $qrPalawanPay = (float)$_POST['qr_palawan_pay'];
+        }
         if (($_POST['card_manual'] ?? '') === '1' && trim((string)($_POST['card_payments'] ?? '')) !== '') {
             $cardPayments = (float)$_POST['card_payments'];
         }
@@ -632,13 +635,16 @@ foreach ($txRows as $__t) {
     $__b = cwMopBucket($__t['mop'] ?? 'CASH');
     if ($__b === 'qr') $qrAuto += $__amt; elseif ($__b === 'card') $cardAuto += $__amt;
 }
-// A saved Card Payments that differs from the MOP total was typed by hand -> keep it as a manual amount
+// A saved QR / Card amount that differs from the MOP total was typed by hand -> keep it as a manual amount
 $cardSaved  = (float)$v('card_payments');
-$cardManual = ($cardSaved > 0.004 && abs($cardSaved - $cardAuto) > 0.004);
+$cardManual = (!empty($row) && abs($cardSaved - $cardAuto) > 0.004);
 $cardEff = $cardManual ? $cardSaved : $cardAuto;
+$qrSaved  = (float)$v('qr_palawan_pay');
+$qrManual = (!empty($row) && abs($qrSaved - $qrAuto) > 0.004);
+$qrEff = $qrManual ? $qrSaved : $qrAuto;
 $posReadingCalc  = $txTotalPrice + $mktAmountTotal;
 $grossSalesCalc  = $posReadingCalc - $txTotalCommission;
-$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $qrAuto - $cardEff;
+$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $qrEff - $cardEff;
 $shortOverCalc   = $cashTotal - $netCashCalc;
 $totalCommissionCalc = $txTotalCommission + $mktCommissionTotal;
 
@@ -1224,12 +1230,12 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
 <div class="sr2-g" style="--n:2">
   <div class="sr2-gh">Swipe breakdown<span id="cw2-sum-swipe"></span></div>
   <div class="sr-row">
-    <div class="sr-label">QR/Palawan Pay <span>(auto: MOP column)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="qr_palawan_pay" value="<?= $fmt($qrAuto) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">QR/Palawan Pay <span>✎ type to edit · auto from MOP</span></div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input cw-editable" id="qr_palawan_pay" value="<?= number_format((float)$qrEff, 2, '.', '') ?>" data-manual="<?= $qrManual ? '1' : '0' ?>" oninput="payTyped(this)" placeholder="<?= number_format((float)$qrAuto, 2, '.', '') ?>" title="Auto-filled from the MOP column. Type an amount to override it; clear the box to go back to auto."></div>
   </div>
   <div class="sr-row">
     <div class="sr-label">Card Payments <span>✎ type to edit · auto from MOP</span></div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input cw-editable" id="card_payments" value="<?= $fmt($cardEff) ?>" data-manual="<?= $cardManual ? '1' : '0' ?>" oninput="cardTyped()" placeholder="<?= $fmt($cardAuto) ?>" title="Auto-filled from the MOP column. Type an amount to override it; clear the box to go back to auto."></div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input cw-editable" id="card_payments" value="<?= number_format((float)$cardEff, 2, '.', '') ?>" data-manual="<?= $cardManual ? '1' : '0' ?>" oninput="payTyped(this)" placeholder="<?= number_format((float)$cardAuto, 2, '.', '') ?>" title="Auto-filled from the MOP column. Type an amount to override it; clear the box to go back to auto."></div>
   </div>
 </div>
 
@@ -1333,7 +1339,7 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
           <td>
             <select class="di-inp">
               <?php foreach ($MOP_OPTIONS as $mop): ?>
-              <option value="<?= htmlspecialchars($mop) ?>" <?= (strtoupper(trim((string)($tx['mop'] ?? 'CASH'))) === 'CARD - CAFE' ? 'CARD' : ($tx['mop'] ?? 'CASH')) === $mop ? 'selected' : '' ?>><?= htmlspecialchars($mop) ?></option>
+              <option value="<?= htmlspecialchars($mop) ?>" <?= (strtoupper(trim((string)($tx['mop'] ?? 'CASH'))) === 'CARD - CAFE' ? 'CARD' : ($tx['mop'] ?? 'CASH')) === $mop ? 'selected' : '' ?>><?= $mop === '' ? '&nbsp;' : htmlspecialchars($mop) ?></option>
               <?php endforeach; ?>
             </select>
           </td>
@@ -1691,7 +1697,7 @@ function txChanged() {
 function buildMopOptions() {
   let html = '';
   <?php foreach ($MOP_OPTIONS as $mop): ?>
-  html += '<option value="<?= htmlspecialchars($mop, ENT_QUOTES) ?>"<?= $mop === 'CASH' ? ' selected' : '' ?>><?= htmlspecialchars($mop, ENT_QUOTES) ?></option>';
+  html += '<option value="<?= htmlspecialchars($mop, ENT_QUOTES) ?>"<?= $mop === 'CASH' ? ' selected' : '' ?>><?= $mop === '' ? '&nbsp;' : htmlspecialchars($mop, ENT_QUOTES) ?></option>';
   <?php endforeach; ?>
   return html;
 }
@@ -1766,11 +1772,11 @@ function addMktRow() {
 function delMktRow(btn) { btn.closest('.mkt-row').remove(); mktChanged(); }
 
 // ── Summary recalc (mirrors the workbook's formula chain) ──
-function cardTyped() {
-  const el = document.getElementById('card_payments');
+function payTyped(el) {
   el.dataset.manual = el.value.trim() === '' ? '0' : '1';
   recalc();
 }
+function cardTyped() { payTyped(document.getElementById('card_payments')); }
 function recalc() {
   const totPriceText = document.getElementById('tx-tot-price')?.textContent || '0';
   const mktAmountText = (document.getElementById('mkt-tot-amount')?.textContent || '₱0').replace('₱','');
@@ -1793,7 +1799,11 @@ function recalc() {
     if (m === 'CASH' || m === '') return;
     if (m === 'CARD' || m === 'CARD - CAFE') cardPay += amt; else qrPay += amt;
   });
-  setVal('qr_palawan_pay', fmt(qrPay));
+  const qrEl = document.getElementById('qr_palawan_pay');
+  if (qrEl) {
+    if (qrEl.dataset.manual === '1') { qrPay = parseFloat(qrEl.value) || 0; }
+    else { qrEl.placeholder = fmt(qrPay); if (document.activeElement !== qrEl) qrEl.value = fmt(qrPay); }
+  }
   const cardEl = document.getElementById('card_payments');
   window.__cardAuto = cardPay;
   if (cardEl) {
@@ -1842,7 +1852,7 @@ async function saveAll() {
       staff:    tr.querySelectorAll('input.di-inp.txt')[1]?.value || '',
       price:    parseFloat(tr.querySelector('.tx-price')?.value) || 0,
       discount: parseFloat(tr.querySelector('.tx-discount')?.value) || 0,
-      mop:      tr.querySelector('select')?.value || 'CASH',
+      mop:      tr.querySelector('select')?.value ?? '',   // blank is allowed
       remarks:  tr.querySelectorAll('input.di-inp.txt')[2]?.value || '',
     });
   });
@@ -1895,6 +1905,7 @@ async function saveAll() {
   fd5.append('closing_cashier', document.getElementById('closing_cashier')?.value || '');
   fd5.append('sold_gc', gv('sold_gc'));
   fd5.append('qr_palawan_pay', gv('qr_palawan_pay'));
+  fd5.append('qr_manual', (document.getElementById('qr_palawan_pay')||{dataset:{}}).dataset.manual === '1' ? '1' : '0');
   fd5.append('card_payments', gv('card_payments'));
   fd5.append('card_manual', (document.getElementById('card_payments')||{dataset:{}}).dataset.manual === '1' ? '1' : '0');
   fd5.append('remarks', document.getElementById('remarks')?.value || '');
