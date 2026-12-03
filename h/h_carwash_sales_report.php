@@ -989,6 +989,10 @@ body.page-h_carwash_sales_report.sr2 #tx-table tfoot td { border:1px solid var(-
 body.page-h_carwash_sales_report.sr2 #tx-table tfoot td.total-label { text-align:left !important; letter-spacing:.14em; font-family:var(--f) !important; }
 /* Services cell: input + visible ▾ button, and the suggestion list */
 body.page-h_carwash_sales_report.sr2 #tx-table td:nth-child(3) .tx-service { padding-right:28px !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table input.txt, body.page-h_carwash_sales_report.sr2 #tx-table input.tx-service { text-overflow:clip; white-space:nowrap; }
+body.page-h_carwash_sales_report.sr2 #tx-table th { overflow:hidden; word-break:normal !important; overflow-wrap:normal !important; }
+body.page-h_carwash_sales_report.sr2 #tx-table input.txt { text-overflow:clip; }
+body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(3), body.page-h_carwash_sales_report.sr2 #tx-table th:nth-child(4) { white-space:nowrap !important; }
 body.page-h_carwash_sales_report.sr2 .cw-sd-arrow { position:absolute; right:0; top:0; bottom:0; width:26px; border:0; border-left:1px solid var(--xl-grid); background:var(--xl-head); color:var(--mut); cursor:pointer; font-size:.8rem; line-height:1; padding:0; }
 body.page-h_carwash_sales_report.sr2 .cw-sd-arrow:hover { background:var(--accbg); color:var(--acc); }
 body.page-h_carwash_sales_report.sr2 #cw-service-dropdown { background:var(--card) !important; color:var(--ink); border:1px solid var(--xl-grid) !important; border-radius:6px !important; min-width:340px; max-height:360px !important; z-index:99999 !important; padding:4px !important; }
@@ -1576,6 +1580,46 @@ document.addEventListener('mousedown', e => {
 });
 window.addEventListener('scroll', () => { if (activeServiceInput) positionServiceDropdown(activeServiceInput); }, true);
 window.addEventListener('resize', () => { if (activeServiceInput) positionServiceDropdown(activeServiceInput); });
+
+// ── Auto-fit Services + Staff columns so long text is never cut off ──
+const __fitCtx = document.createElement('canvas').getContext('2d');
+function fitTxColumn(col, minW, extra) {
+  const table = document.getElementById('tx-table'); if (!table) return;
+  const th = table.querySelectorAll('thead th')[col - 1]; if (!th) return;
+  let max = minW;
+  table.querySelectorAll('#tx-body tr').forEach(tr => {
+    const inp = tr.children[col - 1] && tr.children[col - 1].querySelector('input'); if (!inp) return;
+    __fitCtx.font = getComputedStyle(inp).font;
+    max = Math.max(max, Math.ceil(__fitCtx.measureText(inp.value || '').width) + 16 + extra + 8);
+  });
+  max = Math.min(max, 460);
+  th.style.width = max + 'px'; th.style.minWidth = max + 'px';
+}
+// Fixed widths for the other columns so nothing is squeezed/overlapped at any zoom level;
+// the table gets a min-width and scrolls sideways inside its card if the screen is too narrow.
+const TX_FIXED_W = { 1:46, 2:125, 5:84, 6:96, 7:118, 8:106, 9:118, 10:150, 11:40 };
+function fitTxColumns() {
+  fitTxColumn(3, 200, 28); fitTxColumn(4, 150, 0);
+  const table = document.getElementById('tx-table'); if (!table) return;
+  const ths = table.querySelectorAll('thead th'); let sum = 0;
+  ths.forEach((th, i) => {
+    const w = TX_FIXED_W[i + 1];
+    if (w) { th.style.width = w + 'px'; th.style.minWidth = w + 'px'; }
+    sum += parseFloat(th.style.width) || 0;
+  });
+  table.style.minWidth = sum + 'px';
+}
+document.addEventListener('input', e => {
+  if (e.target.closest && e.target.closest('#tx-body') && e.target.tagName === 'INPUT') fitTxColumns();
+});
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#tx-body')) fitTxColumns(); });
+(function () {
+  const body = document.getElementById('tx-body');
+  if (body) new MutationObserver(fitTxColumns).observe(body, { childList: true });
+  fitTxColumns();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTxColumns);
+  window.addEventListener('load', fitTxColumns);
+})();
 function txChanged() {
   let totPrice=0, totDiscount=0;
   document.querySelectorAll('#tx-body tr').forEach(tr => {
