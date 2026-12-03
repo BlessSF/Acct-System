@@ -684,7 +684,7 @@ include '../layout.php';
     <button type="button" class="sr2-step prev" onclick="srStepDate(-1)" title="Previous day">‹</button>
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
     <button type="button" class="sr2-step next" onclick="srStepDate(1)" title="Next day">›</button>
-    <button type="button" class="btn btn-primary" onclick="saveAll()">💾 Save All</button>
+    <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
     <a href="stella_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <span id="saveStatus" class="sr-save-status"></span>
   </form>
@@ -972,7 +972,8 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 
 <script>
 // ── AUTO-SAVE: every change saves by itself — no Save button / Enter needed ──
-window.addEventListener('load', function () {
+document.addEventListener('DOMContentLoaded', function () {
+  var __sb = document.querySelector('button[onclick="saveAll()"]'); if (__sb) __sb.style.visibility = 'visible';   // shown only if auto-save does NOT take over
   if (typeof saveAll !== 'function') return;
   if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
   const origToast = window.showToast;
