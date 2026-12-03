@@ -54,6 +54,13 @@ function requireLogin(): void {
         }
         $isBackground = isAjaxRequest() && !isset($_POST['ajax_keepalive']);
         if (!$isBackground) $_SESSION['last_activity'] = $now;
+        // PHP locks the session file for the whole request. Auto-save / keep-alive / polling calls run in
+        // the background, and a page click had to WAIT for them to finish (= the long loading circle).
+        // Close the session right after the idle check so requests no longer queue behind each other.
+        // ($_SESSION stays readable; only settings.php and stella_month_end_inv.php write to it, so they are left alone.)
+        if (isAjaxRequest() && !in_array(basename($_SERVER['SCRIPT_NAME'] ?? ''), ['settings.php', 'stella_month_end_inv.php'], true) && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
     }
     if (empty($_SESSION['user_id'])) {
         // A fetch() call that hits an expired/missing session used to get

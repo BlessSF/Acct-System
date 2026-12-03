@@ -654,7 +654,7 @@ include '../layout.php';
 <div class="sr-controls">
   <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
-    <button type="button" class="btn btn-primary" onclick="saveAll()">💾 Save All</button>
+    <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
     <a href="h_carwash_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <a href="carwash_services.php" class="btn btn-ghost">⚙ Manage Services</a>
     <span id="saveStatus" class="sr-save-status"></span>
@@ -1608,7 +1608,8 @@ body.xl-dragging, body.xl-dragging * { user-select:none !important; cursor:cross
 </script>
 <script>
 // ── AUTO-SAVE: every change saves by itself — no Save button / Enter needed ──
-window.addEventListener('load', function () {
+document.addEventListener('DOMContentLoaded', function () {
+  var __sb = document.querySelector('button[onclick="saveAll()"]'); if (__sb) __sb.style.visibility = 'visible';   // shown only if auto-save does NOT take over
   if (typeof saveAll !== 'function') return;
   if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
   const origToast = window.showToast;

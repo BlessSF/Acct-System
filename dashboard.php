@@ -257,6 +257,7 @@ if ($isManagerView && isset($_GET['export_branch_csv'])) {
 
 $pageTitle  = 'Dashboard';
 $activePage = 'dashboard';
+$needChart = true;   // this page draws charts → layout loads Chart.js
 include 'layout.php';
 ?>
 

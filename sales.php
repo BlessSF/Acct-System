@@ -117,6 +117,7 @@ if ($viewMode === 'month') {
 
 $pageTitle  = 'Sales Management';
 $activePage = 'sales';
+$needChart = true;   // this page draws charts → layout loads Chart.js
 include 'layout.php';
 ?>
 
