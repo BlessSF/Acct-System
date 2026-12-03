@@ -5,6 +5,9 @@
 //  services (name, category, price) that populates the searchable
 //  "Services" field on the Carwash Sales Report. Add a service
 //  here and it shows up there immediately — no code changes needed.
+//
+//  Edits auto-save: change a name / category / price and it is
+//  written to the DB a moment later — there is no Save button.
 // ============================================================
 require_once '../config.php';
 require_once '../auth.php';
@@ -27,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add'])) {
     try {
         $category = trim((string)($_POST['category'] ?? '')) ?: 'ADD-ONS / OTHERS';
         $name     = trim((string)($_POST['name'] ?? ''));
-        $price    = (float)($_POST['price'] ?? 0);
+        $price    = max(0, (float)($_POST['price'] ?? 0));
         if ($name === '') {
             echo json_encode(['ok' => false, 'msg' => 'Service name is required.']);
             exit;
@@ -40,26 +43,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add'])) {
             (store_name,category,name,price,sort_order,is_active) VALUES (?,?,?,?,?,1)
             ON DUPLICATE KEY UPDATE category=VALUES(category), price=VALUES(price), is_active=1");
         $ins->execute([CW_STORE, $category, $name, $price, $nextOrder]);
-        echo json_encode(['ok' => true]);
+
+        // Hand the saved row back so the page can show it without a reload.
+        $sel = $pdo->prepare("SELECT id, category, name, price, is_active FROM h_carwash_services WHERE store_name=? AND name=?");
+        $sel->execute([CW_STORE, $name]);
+        $row = $sel->fetch(PDO::FETCH_ASSOC);
+        echo json_encode(['ok' => true, 'row' => [
+            'id'        => (int)$row['id'],
+            'category'  => $row['category'],
+            'name'      => $row['name'],
+            'price'     => (float)$row['price'],
+            'is_active' => (int)$row['is_active'],
+        ]]);
     } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => $e->getMessage()]); }
     exit;
 }
 
-// ── AJAX: Update an existing service ────────────────────────
+// ── AJAX: Update an existing service (called by auto-save) ──
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_update'])) {
     header('Content-Type: application/json');
     try {
         $id       = (int)($_POST['id'] ?? 0);
         $category = trim((string)($_POST['category'] ?? '')) ?: 'ADD-ONS / OTHERS';
         $name     = trim((string)($_POST['name'] ?? ''));
-        $price    = (float)($_POST['price'] ?? 0);
+        $price    = max(0, (float)($_POST['price'] ?? 0));
         if (!$id || $name === '') {
-            echo json_encode(['ok' => false, 'msg' => 'Missing service name.']);
+            echo json_encode(['ok' => false, 'msg' => 'Service name is required.']);
             exit;
         }
         $pdo->prepare("UPDATE h_carwash_services SET category=?, name=?, price=? WHERE id=? AND store_name=?")
             ->execute([$category, $name, $price, $id, CW_STORE]);
         echo json_encode(['ok' => true]);
+    } catch (PDOException $e) {
+        // 23000 = unique key (store_name, name) — another service already has this name.
+        $msg = $e->getCode() === '23000' ? 'Another service already uses that name.' : $e->getMessage();
+        echo json_encode(['ok' => false, 'msg' => $msg]);
     } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => $e->getMessage()]); }
     exit;
 }
@@ -89,12 +107,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete'])) {
 }
 
 // ── Display data ─────────────────────────────────────────────
-$services   = getCarwashServicesAll($pdo, CW_STORE);
-$categories = [];
-foreach ($services as $s) {
-    if (!in_array($s['category'], $categories, true)) $categories[] = $s['category'];
-}
-if (empty($categories)) $categories = ['4 WHEELS', 'MOTORCYCLE', 'ADD-ONS / OTHERS'];
+$services = array_map(function ($s) {
+    return [
+        'id'        => (int)$s['id'],
+        'category'  => $s['category'],
+        'name'      => $s['name'],
+        'price'     => (float)$s['price'],
+        'is_active' => (int)$s['is_active'],
+    ];
+}, getCarwashServicesAll($pdo, CW_STORE));
+
+$servicesJson = json_encode($services, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
 
 $pageTitle  = 'Hero Carwash — Manage Services';
 $activePage = 'h_carwash_services';
@@ -102,230 +125,421 @@ include '../layout.php';
 ?>
 
 <style>
-.cw-header-card {
-  background: linear-gradient(135deg, #b91c1c 0%, #7f1d1d 100%);
-  border-radius: var(--radius); padding: 20px 26px 16px;
-  margin-bottom: 18px; display: flex; align-items: flex-start;
-  justify-content: space-between; flex-wrap: wrap; gap: 12px;
-}
-.cw-header-card .eyebrow { font-family:var(--font-m); font-size:.58rem; text-transform:uppercase; letter-spacing:.14em; color:rgba(255,255,255,.55); margin-bottom:4px; }
-.cw-header-card .title   { font-size:1.2rem; font-weight:800; color:#fff; letter-spacing:-.02em; }
-.cw-header-card .subtitle{ font-family:var(--font-m); font-size:.67rem; color:rgba(255,255,255,.6); margin-top:4px; }
+/* Centered, compact container */
+.cws { max-width: 880px; margin: 0 auto; }
 
-.cws-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
-.cws-search { flex:1; min-width:220px; max-width:340px; }
-.cws-search input {
-  width:100%; padding:9px 13px 9px 34px; border:1px solid var(--border); border-radius:var(--radius-sm);
-  font-family:var(--font-m); font-size:.8rem; outline:none; background:#fff url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="%236b7280" viewBox="0 0 16 16"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"/></svg>') no-repeat 11px center;
-  background-size:14px;
-  transition: border-color .15s;
-}
-.cws-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,123,92,.08); }
+.cws-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+.cws-head h1 { font-size:1.25rem; font-weight:600; letter-spacing:-.03em; line-height:1.2; }
+.cws-head p  { font-family:var(--font-m); font-size:.7rem; color:var(--subtext); margin-top:4px; }
+.cws-head-right { display:flex; align-items:center; gap:12px; }
 
-.cws-add-card {
-  background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
-  box-shadow:0 2px 12px rgba(0,0,0,.06); padding:16px 18px; margin-bottom:22px;
-}
-.cws-add-title { font-family:var(--font-m); font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--subtext2); margin-bottom:12px; }
-.cws-add-grid { display:grid; grid-template-columns: 1.2fr 1.6fr 0.9fr auto; gap:10px; align-items:end; }
-.cws-add-grid .form-group { margin-bottom:0; }
-@media(max-width:820px){ .cws-add-grid{ grid-template-columns:1fr 1fr; } }
+/* Auto-save indicator */
+.cws-status { display:inline-flex; align-items:center; gap:7px; font-family:var(--font-m); font-size:.68rem; color:var(--subtext); min-height:20px; }
+.cws-status i { width:7px; height:7px; border-radius:50%; background:var(--muted); display:inline-block; transition:background .2s; }
+.cws-status[data-state="saving"] i { background:var(--accent3); }
+.cws-status[data-state="saved"]  i { background:#22c55e; }
+.cws-status[data-state="error"]  { color:#be123c; }
+.cws-status[data-state="error"] i { background:#be123c; }
 
-.sr-section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:0 2px 12px rgba(0,0,0,.06); overflow:hidden; margin-bottom:22px; }
-.sr-section-title { padding:10px 16px; font-family:var(--font-m); font-size:.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:#fff; background:#7b1a1a; display:flex; align-items:center; justify-content:space-between; }
-.sr-section-title .count { font-weight:500; opacity:.75; font-size:.68rem; text-transform:none; letter-spacing:0; }
+/* Card */
+.cws-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); overflow:hidden; }
 
-.cws-table td, .cws-table th { padding: 9px 12px; }
-.cws-table thead th { background:#f8f9fb; }
-.cws-table input.cws-inp {
-  width:100%; padding:6px 9px; border:1px solid var(--border); border-radius:6px;
-  font-family:var(--font-m); font-size:.78rem; background:#fff; outline:none;
+/* One grid shared by the add row, header and every service row so columns line up */
+.cws-grid { display:grid; grid-template-columns: 170px minmax(0,1fr) 116px 88px; gap:8px; align-items:center; padding:0 14px; }
+
+.cws-add { background:var(--surf2); border-bottom:1px solid var(--border); padding-top:12px; padding-bottom:12px; }
+.cws-field {
+  width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius-sm);
+  background:#fff; color:var(--text); font-family:var(--font-m); font-size:.78rem; outline:none;
+  transition:border-color .15s, box-shadow .15s;
 }
-.cws-table input.cws-inp:focus { border-color:var(--accent); box-shadow:0 0 0 2px rgba(15,123,92,.08); }
-.cws-table input.cws-price { width:100px; text-align:right; }
-.cws-row.inactive { opacity:.5; }
-.cws-row.inactive td { text-decoration: line-through; }
-.cws-row.inactive input.cws-inp { text-decoration:none; }
-.cws-actions { display:flex; gap:6px; white-space:nowrap; }
-.cws-empty { padding:28px; text-align:center; color:var(--subtext); font-family:var(--font-m); font-size:.78rem; }
+.cws-field:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,123,92,.1); }
+.cws-field::placeholder { color:var(--subtext); opacity:.65; }
+
+/* Toolbar */
+.cws-toolbar { display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.cws-chips { display:flex; gap:6px; flex-wrap:wrap; flex:1; min-width:0; }
+.cws-chip {
+  border:1px solid var(--border); background:#fff; color:var(--subtext2); border-radius:999px;
+  padding:4px 11px; font-family:var(--font-m); font-size:.66rem; cursor:pointer; transition:all .15s;
+}
+.cws-chip:hover { border-color:var(--border2); color:var(--text); }
+.cws-chip.on { background:var(--text); border-color:var(--text); color:#fff; }
+.cws-search { position:relative; width:210px; }
+.cws-search svg { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--subtext); pointer-events:none; }
+.cws-search input { padding-left:30px; }
+
+/* Column headers */
+.cws-cols { padding-top:8px; padding-bottom:8px; border-bottom:1px solid var(--border); font-family:var(--font-m); font-size:.6rem; text-transform:uppercase; letter-spacing:.08em; color:var(--subtext); }
+.cws-cols .r { text-align:right; padding-right:12px; }
+
+/* Rows: inputs look like plain text until hovered / focused */
+.cws-row { padding-top:3px; padding-bottom:3px; border-bottom:1px solid var(--surf3); transition:background .15s; position:relative; }
+.cws-row:last-child { border-bottom:none; }
+.cws-row:hover { background:var(--surf2); }
+.cws-inp {
+  width:100%; padding:7px 10px; border:1px solid transparent; border-radius:6px; background:transparent;
+  color:var(--text); font-family:var(--font-h); font-size:.84rem; outline:none; transition:border-color .15s, background .15s, box-shadow .15s;
+}
+.cws-row:hover .cws-inp { border-color:var(--border); }
+.cws-inp:focus { border-color:var(--accent) !important; background:#fff; box-shadow:0 0 0 3px rgba(15,123,92,.1); }
+.cws-inp.cat   { font-family:var(--font-m); font-size:.68rem; color:var(--subtext2); text-transform:uppercase; letter-spacing:.04em; }
+.cws-inp.price { font-family:var(--font-m); font-size:.8rem; text-align:right; padding-left:22px; -moz-appearance:textfield; }
+.cws-inp.price::-webkit-outer-spin-button, .cws-inp.price::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.cws-price-wrap { position:relative; }
+.cws-price-wrap::before { content:'₱'; position:absolute; left:10px; top:50%; transform:translateY(-50%); font-family:var(--font-m); font-size:.72rem; color:var(--subtext); pointer-events:none; }
+
+.cws-row.hidden-svc .cws-inp { color:var(--subtext); }
+.cws-row.hidden-svc .cws-inp.name { text-decoration:line-through; text-decoration-color:var(--border2); }
+.cws-row.err .cws-inp { border-color:#fda4af; background:#fff7f8; }
+.cws-row.just-added { animation:cwsFlash 1.6s ease; }
+@keyframes cwsFlash { 0%,40%{ background:rgba(15,123,92,.12) } 100%{ background:transparent } }
+
+/* Icon-only actions */
+.cws-acts { display:flex; justify-content:flex-end; gap:2px; }
+.cws-ico {
+  width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center;
+  border:none; background:transparent; color:var(--subtext); border-radius:7px; cursor:pointer; transition:background .15s, color .15s;
+}
+.cws-ico:hover { background:var(--surf3); color:var(--text); }
+.cws-ico.del:hover { background:#fff1f2; color:#be123c; }
+.cws-ico.add { background:var(--accent); color:#fff; box-shadow:0 1px 3px rgba(15,123,92,.25); width:34px; height:34px; border-radius:var(--radius-sm); }
+.cws-ico.add:hover { background:#0a6649; color:#fff; }
+.cws-ico.is-off { color:var(--accent3); }
+
+.cws-empty { padding:34px 16px; text-align:center; color:var(--subtext); font-family:var(--font-m); font-size:.75rem; }
+.cws-foot { padding:9px 14px; border-top:1px solid var(--border); background:var(--surf2); font-family:var(--font-m); font-size:.66rem; color:var(--subtext); }
+.cws-toast { position:fixed; top:68px; right:22px; z-index:9999; max-width:340px; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+
+@media (max-width: 720px) {
+  .cws-grid { grid-template-columns: minmax(0,1fr) 88px; row-gap:4px; }
+  .cws-grid > .c-cat, .cws-grid > .c-name { grid-column: 1 / -1; }
+  .cws-row { padding-top:8px; padding-bottom:8px; }
+  .cws-cols { display:none; }
+  .cws-search { width:100%; }
+}
 </style>
 
-<div class="cw-header-card">
-  <div>
-    <div class="eyebrow">Hero Carwash</div>
-    <div class="title">🧴 Manage Services</div>
-    <div class="subtitle">Add, edit, or retire services — changes apply instantly to the Sales Report's Services search.</div>
-  </div>
-  <a href="h_carwash_sales_report.php" class="btn btn-ghost" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">← Back to Sales Report</a>
-</div>
+<div class="cws">
 
-<!-- Add new service -->
-<div class="cws-add-card">
-  <div class="cws-add-title">+ Add New Service</div>
-  <div class="cws-add-grid">
-    <div class="form-group">
-      <label>Category</label>
-      <input type="text" id="add-category" class="form-control" list="cws-category-list" placeholder="e.g. 4 WHEELS">
-      <datalist id="cws-category-list">
-        <?php foreach ($categories as $c): ?>
-        <option value="<?= htmlspecialchars($c) ?>">
-        <?php endforeach; ?>
-      </datalist>
+  <div class="cws-head">
+    <div>
+      <h1>Manage Services</h1>
+      <p>Hero Carwash — edits save automatically and show up in the Sales Report's Services search.</p>
     </div>
-    <div class="form-group">
-      <label>Service Name</label>
-      <input type="text" id="add-name" class="form-control" placeholder="e.g. CERAMIC COATING">
+    <div class="cws-head-right">
+      <span class="cws-status" id="cws-status" data-state="idle" role="status" aria-live="polite"><i></i><span>Changes save automatically</span></span>
+      <a href="h_carwash_sales_report.php" class="btn btn-ghost btn-sm">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        Sales Report
+      </a>
     </div>
-    <div class="form-group">
-      <label>Price</label>
-      <input type="number" step="0.01" id="add-price" class="form-control" placeholder="0.00">
-    </div>
-    <button type="button" class="btn btn-primary" onclick="addService()">+ Add Service</button>
   </div>
-</div>
 
-<!-- Toolbar / search -->
-<div class="cws-toolbar">
-  <div class="cws-search">
-    <input type="text" id="cws-search-input" placeholder="Search services…" oninput="filterServices()">
-  </div>
-  <span style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)" id="cws-count"></span>
-</div>
+  <div class="cws-card">
 
-<div class="sr-section">
-  <div class="sr-section-title dark-red">
-    <span>Services Catalog</span>
-    <span class="count"><?= count($services) ?> total</span>
+    <!-- Add new service (same column grid as the list) -->
+    <div class="cws-grid cws-add">
+      <div class="c-cat">
+        <input type="text" id="add-category" class="cws-field" list="cws-category-list" placeholder="Category" aria-label="Category" autocomplete="off">
+        <datalist id="cws-category-list"></datalist>
+      </div>
+      <input type="text" id="add-name" class="cws-field c-name" placeholder="New service name" aria-label="Service name" autocomplete="off">
+      <input type="number" id="add-price" class="cws-field" step="0.01" min="0" inputmode="decimal" placeholder="Price" aria-label="Price" style="text-align:right">
+      <div class="cws-acts">
+        <button type="button" class="cws-ico add" id="add-btn" title="Add service" aria-label="Add service">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Filter chips + search -->
+    <div class="cws-toolbar">
+      <div class="cws-chips" id="cws-chips"></div>
+      <div class="cws-search">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="text" id="cws-search-input" class="cws-field" placeholder="Search services" aria-label="Search services" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="cws-grid cws-cols">
+      <div>Category</div><div>Service</div><div class="r">Price</div><div class="sr-only">Actions</div>
+    </div>
+
+    <div id="cws-body"></div>
+    <div class="cws-foot" id="cws-count"></div>
   </div>
-  <div style="overflow-x:auto">
-  <table class="di-table cws-table" id="cws-table">
-    <thead>
-      <tr>
-        <th style="width:36px">#</th>
-        <th>Category</th>
-        <th>Service Name</th>
-        <th style="width:110px">Price</th>
-        <th style="width:80px">Status</th>
-        <th style="width:190px"></th>
-      </tr>
-    </thead>
-    <tbody id="cws-body">
-      <?php foreach ($services as $i => $s): ?>
-      <tr class="cws-row <?= $s['is_active'] ? '' : 'inactive' ?>" data-id="<?= (int)$s['id'] ?>"
-          data-search="<?= htmlspecialchars(strtolower($s['category'].' '.$s['name'])) ?>">
-        <td><?= $i+1 ?></td>
-        <td><input class="cws-inp cws-category" type="text" value="<?= htmlspecialchars($s['category']) ?>" list="cws-category-list"></td>
-        <td><input class="cws-inp cws-name" type="text" value="<?= htmlspecialchars($s['name']) ?>"></td>
-        <td><input class="cws-inp cws-price" type="number" step="0.01" value="<?= (float)$s['price'] ?>"></td>
-        <td>
-          <span class="badge <?= $s['is_active'] ? 'badge-paid' : 'badge-overdue' ?>"><?= $s['is_active'] ? 'Active' : 'Hidden' ?></span>
-        </td>
-        <td class="cws-actions">
-          <button class="btn btn-sm btn-ghost" onclick="saveService(this)">💾 Save</button>
-          <button class="btn btn-sm btn-ghost" onclick="toggleService(this)"><?= $s['is_active'] ? '🚫 Hide' : '✅ Unhide' ?></button>
-          <button class="btn btn-sm btn-danger" onclick="deleteService(this)">✕</button>
-        </td>
-      </tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-  <?php if (empty($services)): ?>
-  <div class="cws-empty">No services yet — add your first one above.</div>
-  <?php endif; ?>
 </div>
 
 <script>
-function showToast(msg, type) {
-  const t = document.createElement('div');
-  t.className = 'flash flash-' + (type || 'success') + ' toast';
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
-}
+(function () {
+  const ENDPOINT = 'carwash_services.php';
+  const SAVE_DELAY = 700; // ms of typing-pause before a row auto-saves
 
-function filterServices() {
-  const q = document.getElementById('cws-search-input').value.trim().toLowerCase();
-  const rows = document.querySelectorAll('#cws-body .cws-row');
-  let visible = 0;
-  rows.forEach(row => {
-    const match = !q || (row.dataset.search || '').includes(q);
-    row.style.display = match ? '' : 'none';
-    if (match) visible++;
-  });
-  document.getElementById('cws-count').textContent = visible + ' of ' + rows.length + ' shown';
-}
-document.addEventListener('DOMContentLoaded', filterServices);
+  const state = { services: <?= $servicesJson ?>, filter: 'All', q: '' };
 
-async function addService() {
-  const category = document.getElementById('add-category').value.trim();
-  const name     = document.getElementById('add-name').value.trim();
-  const price    = parseFloat(document.getElementById('add-price').value) || 0;
-  if (!name) { showToast('❌ Enter a service name first.', 'error'); return; }
+  const ICON_EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const ICON_EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.1 10.1 0 0 1 12 19c-6.4 0-10-7-10-7a18 18 0 0 1 5.1-5.9M9.9 4.2A9.7 9.7 0 0 1 12 4c6.4 0 10 7 10 7a18 18 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
+  const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
 
-  const fd = new FormData();
-  fd.append('ajax_add', '1');
-  fd.append('category', category || 'ADD-ONS / OTHERS');
-  fd.append('name', name);
-  fd.append('price', price);
-  const res  = await fetch('carwash_services.php', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.ok) {
-    showToast('✓ Service added', 'success');
-    location.reload();
-  } else {
-    showToast('❌ ' + (data.msg || 'Could not add service.'), 'error');
+  const $body  = document.getElementById('cws-body');
+  const $chips = document.getElementById('cws-chips');
+  const $count = document.getElementById('cws-count');
+  const $status = document.getElementById('cws-status');
+
+  const find = id => state.services.find(s => s.id === id);
+
+  /* ── Toast (errors / confirmations that need attention) ── */
+  function toast(msg, type) {
+    const t = document.createElement('div');
+    t.className = 'flash flash-' + (type || 'error') + ' cws-toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 4000);
   }
-}
 
-async function saveService(btn) {
-  const tr = btn.closest('tr');
-  const fd = new FormData();
-  fd.append('ajax_update', '1');
-  fd.append('id', tr.dataset.id);
-  fd.append('category', tr.querySelector('.cws-category').value.trim());
-  fd.append('name', tr.querySelector('.cws-name').value.trim());
-  fd.append('price', parseFloat(tr.querySelector('.cws-price').value) || 0);
-  const res  = await fetch('carwash_services.php', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.ok) {
-    showToast('✓ Saved', 'success');
-    tr.dataset.search = (tr.querySelector('.cws-category').value + ' ' + tr.querySelector('.cws-name').value).toLowerCase();
-  } else {
-    showToast('❌ ' + (data.msg || 'Could not save.'), 'error');
+  async function post(fields, opts) {
+    const fd = new FormData();
+    Object.keys(fields).forEach(k => fd.append(k, fields[k]));
+    const res = await fetch(ENDPOINT, Object.assign({ method: 'POST', body: fd }, opts || {}));
+    return res.json();
   }
-}
 
-async function toggleService(btn) {
-  const tr = btn.closest('tr');
-  const willActivate = tr.classList.contains('inactive');
-  const fd = new FormData();
-  fd.append('ajax_toggle', '1');
-  fd.append('id', tr.dataset.id);
-  fd.append('active', willActivate ? '1' : '0');
-  const res  = await fetch('carwash_services.php', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.ok) {
-    location.reload();
-  } else {
-    showToast('❌ ' + (data.msg || 'Could not update.'), 'error');
-  }
-}
+  /* ── Auto-save machinery ─────────────────────────────── */
+  const queue  = new Map();   // id -> { timer, inflight, dirty }
+  const errors = new Map();   // id -> message
 
-async function deleteService(btn) {
-  const tr = btn.closest('tr');
-  if (!confirm('Delete "' + tr.querySelector('.cws-name').value + '" permanently? This cannot be undone.')) return;
-  const fd = new FormData();
-  fd.append('ajax_delete', '1');
-  fd.append('id', tr.dataset.id);
-  const res  = await fetch('carwash_services.php', { method: 'POST', body: fd });
-  const data = await res.json();
-  if (data.ok) {
-    tr.remove();
-    filterServices();
-    showToast('✓ Deleted', 'success');
-  } else {
-    showToast('❌ ' + (data.msg || 'Could not delete.'), 'error');
+  function setStatus(stateName, text) {
+    $status.dataset.state = stateName;
+    $status.lastElementChild.textContent = text;
   }
-}
+  function refreshStatus() {
+    if (errors.size) { setStatus('error', 'Not saved — ' + errors.values().next().value); return; }
+    const busy = [...queue.values()].some(q => q.timer || q.inflight || q.dirty);
+    if (busy) setStatus('saving', 'Saving…');
+    else setStatus('saved', 'All changes saved');
+  }
+  function markRow(id) {
+    const tr = $body.querySelector('[data-id="' + id + '"]');
+    if (!tr) return;
+    tr.classList.toggle('err', errors.has(id));
+    tr.title = errors.get(id) || '';
+  }
+
+  function scheduleSave(id, immediate) {
+    const q = queue.get(id) || {};
+    queue.set(id, q);
+    clearTimeout(q.timer);
+    q.timer = setTimeout(() => runSave(id), immediate ? 0 : SAVE_DELAY);
+    refreshStatus();
+  }
+
+  async function runSave(id) {
+    const q = queue.get(id);
+    if (!q) return;
+    q.timer = null;
+    const s = find(id);
+    if (!s) { queue.delete(id); refreshStatus(); return; }
+
+    if (!s.name.trim()) {            // never write a blank name
+      errors.set(id, 'service name is required');
+      markRow(id); refreshStatus(); return;
+    }
+    if (q.inflight) { q.dirty = true; return; }   // re-run once the current request lands
+
+    q.inflight = true; q.dirty = false;
+    refreshStatus();
+    try {
+      const data = await post({
+        ajax_update: 1, id: s.id, category: s.category.trim(), name: s.name.trim(), price: s.price
+      }, { keepalive: true });
+      if (data.ok) errors.delete(id);
+      else errors.set(id, data.msg || 'could not save');
+    } catch (e) {
+      errors.set(id, 'connection problem');
+    }
+    q.inflight = false;
+    markRow(id);
+    if (q.dirty) { q.dirty = false; runSave(id); return; }
+    if (!q.timer) queue.delete(id);
+    refreshStatus();
+  }
+
+  // Don't lose a half-finished edit if the tab is closed / navigated away.
+  function flushAll() {
+    queue.forEach((q, id) => { if (q.timer) { clearTimeout(q.timer); runSave(id); } });
+  }
+  window.addEventListener('pagehide', flushAll);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushAll(); });
+
+  /* ── Rendering ───────────────────────────────────────── */
+  function categories() {
+    const out = [];
+    state.services.forEach(s => { const c = s.category.trim(); if (c && !out.includes(c)) out.push(c); });
+    return out;
+  }
+
+  function renderChips() {
+    const cats = categories();
+    if (state.filter !== 'All' && !cats.includes(state.filter)) state.filter = 'All';
+    $chips.innerHTML = '';
+    ['All'].concat(cats).forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cws-chip' + (c === state.filter ? ' on' : '');
+      b.textContent = c === 'All' ? 'All (' + state.services.length + ')' : c;
+      b.onclick = () => { state.filter = c; renderChips(); renderRows(); };
+      $chips.appendChild(b);
+    });
+    const dl = document.getElementById('cws-category-list');
+    dl.innerHTML = '';
+    cats.forEach(c => { const o = document.createElement('option'); o.value = c; dl.appendChild(o); });
+  }
+
+  function el(tag, props, html) {
+    const e = document.createElement(tag);
+    if (props) Object.assign(e, props);
+    if (html) e.innerHTML = html;
+    return e;
+  }
+
+  function buildRow(s) {
+    const tr = el('div', { className: 'cws-grid cws-row' + (s.is_active ? '' : ' hidden-svc') });
+    tr.dataset.id = s.id;
+
+    const cat = el('input', { className: 'cws-inp cat', type: 'text', value: s.category });
+    cat.setAttribute('list', 'cws-category-list');
+    cat.setAttribute('aria-label', 'Category');
+    const catCell = el('div'); catCell.className = 'c-cat'; catCell.appendChild(cat);
+
+    const name = el('input', { className: 'cws-inp name c-name', type: 'text', value: s.name });
+    name.setAttribute('aria-label', 'Service name');
+
+    const priceWrap = el('div', { className: 'cws-price-wrap' });
+    const price = el('input', { className: 'cws-inp price', type: 'number', value: Number(s.price).toFixed(2) });
+    price.step = '0.01'; price.min = '0'; price.setAttribute('inputmode', 'decimal'); price.setAttribute('aria-label', 'Price');
+    priceWrap.appendChild(price);
+
+    // typing → update state now, save after a short pause; leaving the field saves immediately
+    [[cat, 'category'], [name, 'name'], [price, 'price']].forEach(([inp, key]) => {
+      inp.addEventListener('input', () => {
+        const row = find(s.id); if (!row) return;
+        row[key] = key === 'price' ? (parseFloat(inp.value) || 0) : inp.value;
+        if (key === 'name' && inp.value.trim()) { errors.delete(s.id); markRow(s.id); }
+        scheduleSave(s.id, false);
+      });
+      inp.addEventListener('blur', () => {
+        if (key === 'price') inp.value = (parseFloat(inp.value) || 0).toFixed(2);
+        const q = queue.get(s.id);
+        if (q && q.timer) scheduleSave(s.id, true);
+      });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    });
+
+    // category edits can move the row to another filter bucket — refresh once the field is committed
+    cat.addEventListener('change', () => { renderChips(); renderRows(); });
+
+    const acts = el('div', { className: 'cws-acts' });
+    const tog = el('button', {
+      type: 'button', className: 'cws-ico' + (s.is_active ? '' : ' is-off'),
+      title: s.is_active ? 'Hide from Sales Report' : 'Show in Sales Report'
+    }, s.is_active ? ICON_EYE : ICON_EYE_OFF);
+    tog.setAttribute('aria-label', tog.title);
+    tog.onclick = () => toggleService(s.id);
+
+    const del = el('button', { type: 'button', className: 'cws-ico del', title: 'Delete service' }, ICON_TRASH);
+    del.setAttribute('aria-label', 'Delete service');
+    del.onclick = () => deleteService(s.id);
+    acts.append(tog, del);
+
+    tr.append(catCell, name, priceWrap, acts);
+    if (errors.has(s.id)) { tr.classList.add('err'); tr.title = errors.get(s.id); }
+    return tr;
+  }
+
+  function renderRows() {
+    const q = state.q.trim().toLowerCase();
+    const list = state.services.filter(s =>
+      (state.filter === 'All' || s.category.trim() === state.filter) &&
+      (!q || (s.category + ' ' + s.name).toLowerCase().includes(q))
+    );
+    $body.innerHTML = '';
+    if (!list.length) {
+      $body.appendChild(el('div', { className: 'cws-empty', textContent:
+        state.services.length ? 'No services match.' : 'No services yet — add your first one above.' }));
+    } else {
+      const frag = document.createDocumentFragment();
+      list.forEach(s => frag.appendChild(buildRow(s)));
+      $body.appendChild(frag);
+    }
+    const hidden = state.services.filter(s => !s.is_active).length;
+    $count.textContent = list.length + ' of ' + state.services.length + ' shown' + (hidden ? ' · ' + hidden + ' hidden' : '');
+  }
+
+  /* ── Actions ─────────────────────────────────────────── */
+  async function toggleService(id) {
+    const s = find(id); if (!s) return;
+    const next = s.is_active ? 0 : 1;
+    s.is_active = next; renderRows();                // optimistic
+    try {
+      const data = await post({ ajax_toggle: 1, id: id, active: next });
+      if (!data.ok) throw new Error(data.msg || 'Could not update.');
+    } catch (e) {
+      s.is_active = next ? 0 : 1; renderRows();
+      toast(e.message || 'Could not update.');
+    }
+  }
+
+  async function deleteService(id) {
+    const s = find(id); if (!s) return;
+    if (!confirm('Delete "' + s.name + '" permanently? This cannot be undone.')) return;
+    try {
+      const data = await post({ ajax_delete: 1, id: id });
+      if (!data.ok) throw new Error(data.msg || 'Could not delete.');
+      const q = queue.get(id); if (q) { clearTimeout(q.timer); queue.delete(id); }
+      errors.delete(id);
+      state.services = state.services.filter(x => x.id !== id);
+      renderChips(); renderRows(); refreshStatus();
+    } catch (e) { toast(e.message || 'Could not delete.'); }
+  }
+
+  const $addCat = document.getElementById('add-category');
+  const $addName = document.getElementById('add-name');
+  const $addPrice = document.getElementById('add-price');
+  let adding = false;
+
+  async function addService() {
+    if (adding) return;
+    const name = $addName.value.trim();
+    if (!name) { $addName.focus(); toast('Enter a service name first.'); return; }
+    adding = true;
+    try {
+      const data = await post({
+        ajax_add: 1, category: $addCat.value.trim() || 'ADD-ONS / OTHERS',
+        name: name, price: parseFloat($addPrice.value) || 0
+      });
+      if (!data.ok) throw new Error(data.msg || 'Could not add service.');
+      const row = data.row;
+      const i = state.services.findIndex(s => s.id === row.id);   // name already existed → server updated it
+      if (i >= 0) state.services[i] = row; else state.services.push(row);
+
+      state.filter = 'All'; state.q = '';
+      document.getElementById('cws-search-input').value = '';
+      $addName.value = ''; $addPrice.value = '';                  // keep the category for quick back-to-back entry
+      renderChips(); renderRows();
+      const tr = $body.querySelector('[data-id="' + row.id + '"]');
+      if (tr) { tr.classList.add('just-added'); tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      $addName.focus();
+    } catch (e) { toast(e.message || 'Could not add service.'); }
+    adding = false;
+  }
+
+  document.getElementById('add-btn').onclick = addService;
+  [$addCat, $addName, $addPrice].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addService(); } }));
+  document.getElementById('cws-search-input').addEventListener('input', e => { state.q = e.target.value; renderRows(); });
+
+  renderChips();
+  renderRows();
+})();
 </script>
