@@ -1039,8 +1039,8 @@ body.page-h_carwash_sales_report.sr2 #tx-table td:has(.xl-sel) { outline:0 !impo
 body.page-h_carwash_sales_report.sr2 #tx-table td:focus-within:has(.xl-sel) { outline:0 !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table .di-inp::selection { background:rgba(37,99,235,.3); }
 /* Marketing: compact Particular / Amount, and a wide Staff column so full names are visible */
-body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row, body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:170px 105px minmax(300px,1fr) 115px 34px !important; gap:8px !important; }
-body.page-h_carwash_sales_report.sr2 .mkt-row .sub-inp { min-width:0; text-overflow:clip; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row, body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:160px 100px minmax(320px,1fr) 110px 34px !important; gap:8px !important; }
+body.page-h_carwash_sales_report.sr2 .mkt-row .sub-inp { min-width:0; text-overflow:clip; white-space:nowrap; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(2), body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(4) { text-align:right; }
 @media (max-width:900px) { body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row, body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:120px 90px minmax(200px,1fr) 90px 30px !important; } }
 /* editable Card Payments box: tinted + dashed amber border so it is obvious it can be typed in */
@@ -1048,13 +1048,13 @@ body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable { background:#fffbeb 
 body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable:focus { background:#fff !important; border-style:solid !important; box-shadow:0 0 0 3px rgba(217,119,6,.25) !important; }
 body.page-h_carwash_sales_report.sr2-dark .sr-input.cw-editable { background:#2a2110 !important; color:#fcd34d !important; }
 /* Marketing rows */
-body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:160px 100px minmax(320px,1fr) 110px 34px !important; gap:8px; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr { background:var(--inp) !important; border-top:1px solid var(--line); border-bottom:1px solid var(--line) !important; padding:0 12px; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr span { border:0 !important; color:var(--mut) !important; font:800 .56rem var(--f) !important; letter-spacing:.09em; padding:9px 4px !important; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(2), body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(4) { text-align:right; }
 body.page-h_carwash_sales_report.sr2 .mkt-row { border-bottom:1px solid var(--line) !important; padding:3px 12px; background:none !important; }
 body.page-h_carwash_sales_report.sr2 .mkt-row .btn-del-row { margin:0 !important; justify-self:center; }
-body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; background:var(--accbg) !important; border:0 !important; padding:0 12px; }
+body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:160px 100px minmax(320px,1fr) 110px 34px !important; gap:8px; background:var(--accbg) !important; border:0 !important; padding:0 12px; }
 body.page-h_carwash_sales_report.sr2 .mkt-footer span { border:0 !important; color:var(--acc) !important; font:800 .82rem var(--m) !important; padding:10px 4px !important; }
 body.page-h_carwash_sales_report.sr2 .mkt-footer span:first-child { font-family:var(--f) !important; letter-spacing:.14em; }
 body.page-h_carwash_sales_report.sr2 .mkt-footer span:nth-child(2) { text-align:right; }
