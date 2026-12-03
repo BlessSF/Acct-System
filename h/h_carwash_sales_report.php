@@ -118,7 +118,15 @@ foreach ($SERVICES as $grp => $items) {
     }
 }
 
-$MOP_OPTIONS = ['CASH', 'Card - Cafe', 'QR', 'GCash', 'Bank Transfer'];
+$MOP_OPTIONS = ['CASH', 'CARD', 'QR', 'GCash', 'Bank Transfer'];
+// Which swipe bucket a mode of payment belongs to (CASH = in the drawer, CARD = card, everything else = QR/Palawan Pay).
+// Old rows saved as "Card - Cafe" are treated as CARD.
+function cwMopBucket($mop) {
+    $m = strtoupper(trim((string)$mop));
+    if ($m === '' || $m === 'CASH') return 'cash';
+    if ($m === 'CARD' || $m === 'CARD - CAFE') return 'card';
+    return 'qr';
+}
 
 // Default cash-breakdown denominations (mirrors the workbook's pre-filled rows)
 $DEFAULT_DENOMS = [1000, 500, 200, 100, 50, 20, 10, 5, 0.5, 0.1, 0.05, null, null, null, null];
@@ -287,8 +295,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $openingCashier = trim((string)($_POST['opening_cashier'] ?? ''));
         $closingCashier = trim((string)($_POST['closing_cashier'] ?? ''));
         $soldGc         = (float)($_POST['sold_gc'] ?? 0);
-        $qrPalawanPay   = (float)($_POST['qr_palawan_pay'] ?? 0);
-        $cardPayments   = (float)($_POST['card_payments'] ?? 0);
+        // QR/Palawan Pay and Card Payments are calculated from the MOP column of the transactions
+        $qrPalawanPay = 0.0; $cardPayments = 0.0;
+        $mopStmt = $pdo->prepare("SELECT mop, COALESCE(SUM(price - discount),0) AS amt
+            FROM h_carwash_transactions WHERE store_name=? AND report_date=? GROUP BY mop");
+        $mopStmt->execute([CW_STORE, $reportDate]);
+        foreach ($mopStmt->fetchAll(PDO::FETCH_ASSOC) as $mr) {
+            $b = cwMopBucket($mr['mop']);
+            if ($b === 'qr') $qrPalawanPay += (float)$mr['amt'];
+            elseif ($b === 'card') $cardPayments += (float)$mr['amt'];
+        }
         $remarks        = trim((string)($_POST['remarks'] ?? ''));
 
         // Transactions totals — PRICE / (PRICE-DISCOUNT)*25% / PRICE-COMMISSION
@@ -606,9 +622,15 @@ $mktAmountTotal     = array_sum(array_column($mktRows, 'amount'));
 $mktCommissionTotal = array_sum(array_column($mktRows, 'commission'));
 
 // Summary calcs (mirrors the workbook's formula chain)
+$qrAuto = 0.0; $cardAuto = 0.0;
+foreach ($txRows as $__t) {
+    $__amt = (float)$__t['price'] - (float)$__t['discount'];
+    $__b = cwMopBucket($__t['mop'] ?? 'CASH');
+    if ($__b === 'qr') $qrAuto += $__amt; elseif ($__b === 'card') $cardAuto += $__amt;
+}
 $posReadingCalc  = $txTotalPrice + $mktAmountTotal;
 $grossSalesCalc  = $posReadingCalc - $txTotalCommission;
-$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $v('qr_palawan_pay') - $v('card_payments');
+$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $qrAuto - $cardAuto;
 $shortOverCalc   = $cashTotal - $netCashCalc;
 $totalCommissionCalc = $txTotalCommission + $mktCommissionTotal;
 
@@ -1165,12 +1187,12 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
 <div class="sr2-g" style="--n:2">
   <div class="sr2-gh">Swipe breakdown<span id="cw2-sum-swipe"></span></div>
   <div class="sr-row">
-    <div class="sr-label">QR/Palawan Pay</div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="qr_palawan_pay" value="<?= $v('qr_palawan_pay') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+    <div class="sr-label">QR/Palawan Pay <span>(auto: MOP column)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="qr_palawan_pay" value="<?= $fmt($qrAuto) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row">
-    <div class="sr-label">Card Payments</div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="card_payments" value="<?= $v('card_payments') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+    <div class="sr-label">Card Payments <span>(auto: MOP column)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="card_payments" value="<?= $fmt($cardAuto) ?>" readonly tabindex="-1"></div>
   </div>
 </div>
 
@@ -1294,7 +1316,7 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
           <td>
             <select class="di-inp">
               <?php foreach ($MOP_OPTIONS as $mop): ?>
-              <option value="<?= htmlspecialchars($mop) ?>" <?= ($tx['mop'] ?? 'CASH') === $mop ? 'selected' : '' ?>><?= htmlspecialchars($mop) ?></option>
+              <option value="<?= htmlspecialchars($mop) ?>" <?= (strtoupper(trim((string)($tx['mop'] ?? 'CASH'))) === 'CARD - CAFE' ? 'CARD' : ($tx['mop'] ?? 'CASH')) === $mop ? 'selected' : '' ?>><?= htmlspecialchars($mop) ?></option>
               <?php endforeach; ?>
             </select>
           </td>
@@ -1619,7 +1641,7 @@ function fitTxColumns() {
 document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#tx-body') && e.target.tagName === 'INPUT') fitTxColumns();
 });
-document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#tx-body')) fitTxColumns(); });
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#tx-body')) { fitTxColumns(); if (e.target.tagName === 'SELECT') txChanged(); } });
 (function () {
   const body = document.getElementById('tx-body');
   if (body) new MutationObserver(fitTxColumns).observe(body, { childList: true });
@@ -1741,8 +1763,16 @@ function recalc() {
   const unpaids   = gv('unpaids');
   const discounts = gv('discounts');
   const marketing = gv('marketing_expense');
-  const qrPay     = gv('qr_palawan_pay');
-  const cardPay   = gv('card_payments');
+  // QR/Palawan Pay + Card Payments come from each row's MOP (amount = price - discount)
+  let qrPay = 0, cardPay = 0;
+  document.querySelectorAll('#tx-body tr').forEach(tr => {
+    const amt = (parseFloat(tr.querySelector('.tx-price')?.value) || 0) - (parseFloat(tr.querySelector('.tx-discount')?.value) || 0);
+    const m = (tr.querySelector('select')?.value || 'CASH').trim().toUpperCase();
+    if (m === 'CASH' || m === '') return;
+    if (m === 'CARD' || m === 'CARD - CAFE') cardPay += amt; else qrPay += amt;
+  });
+  setVal('qr_palawan_pay', fmt(qrPay));
+  setVal('card_payments', fmt(cardPay));
 
   const netCash = posReading - expenses - unpaids - discounts - marketing - qrPay - cardPay;
   setVal('net_cash', fmt(netCash));
