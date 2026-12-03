@@ -273,6 +273,8 @@ include '../layout.php';
 ?>
 
 <style>
+/* hide the keyboard-shortcut hint bar injected by keynav.js (arrow-key navigation itself still works) */
+.keynav-hint { display: none !important; }
 .is-wrap { max-width: <?= $compare ? '980px' : '760px' ?>; margin: 0 auto; }
 .is-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 20px; }
 .is-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
