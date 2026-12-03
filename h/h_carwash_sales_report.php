@@ -1038,6 +1038,11 @@ body.page-h_carwash_sales_report.sr2 #tx-table .di-inp.xl-pv { background-color:
 body.page-h_carwash_sales_report.sr2 #tx-table td:has(.xl-sel) { outline:0 !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table td:focus-within:has(.xl-sel) { outline:0 !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table .di-inp::selection { background:rgba(37,99,235,.3); }
+/* Marketing: compact Particular / Amount, and a wide Staff column so full names are visible */
+body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row, body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:170px 105px minmax(300px,1fr) 115px 34px !important; gap:8px !important; }
+body.page-h_carwash_sales_report.sr2 .mkt-row .sub-inp { min-width:0; text-overflow:clip; }
+body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(2), body.page-h_carwash_sales_report.sr2 .mkt-hdr span:nth-child(4) { text-align:right; }
+@media (max-width:900px) { body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row, body.page-h_carwash_sales_report.sr2 .mkt-footer { grid-template-columns:120px 90px minmax(200px,1fr) 90px 30px !important; } }
 /* editable Card Payments box: tinted + dashed amber border so it is obvious it can be typed in */
 body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable { background:#fffbeb !important; border:1.5px dashed #d97706 !important; color:#7c2d12 !important; font-weight:800; }
 body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable:focus { background:#fff !important; border-style:solid !important; box-shadow:0 0 0 3px rgba(217,119,6,.25) !important; }
