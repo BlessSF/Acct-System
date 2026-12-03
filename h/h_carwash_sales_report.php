@@ -305,6 +305,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             if ($b === 'qr') $qrPalawanPay += (float)$mr['amt'];
             elseif ($b === 'card') $cardPayments += (float)$mr['amt'];
         }
+        // Card Payments can be typed in by hand (like the workbook); the typed amount wins over the MOP total
+        if (($_POST['card_manual'] ?? '') === '1' && trim((string)($_POST['card_payments'] ?? '')) !== '') {
+            $cardPayments = (float)$_POST['card_payments'];
+        }
         $remarks        = trim((string)($_POST['remarks'] ?? ''));
 
         // Transactions totals — PRICE / (PRICE-DISCOUNT)*25% / PRICE-COMMISSION
@@ -628,9 +632,13 @@ foreach ($txRows as $__t) {
     $__b = cwMopBucket($__t['mop'] ?? 'CASH');
     if ($__b === 'qr') $qrAuto += $__amt; elseif ($__b === 'card') $cardAuto += $__amt;
 }
+// A saved Card Payments that differs from the MOP total was typed by hand -> keep it as a manual amount
+$cardSaved  = (float)$v('card_payments');
+$cardManual = ($cardSaved > 0.004 && abs($cardSaved - $cardAuto) > 0.004);
+$cardEff = $cardManual ? $cardSaved : $cardAuto;
 $posReadingCalc  = $txTotalPrice + $mktAmountTotal;
 $grossSalesCalc  = $posReadingCalc - $txTotalCommission;
-$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $qrAuto - $cardAuto;
+$netCashCalc     = $posReadingCalc - $expensesTotal - $unpaidsTotal - $txTotalDiscount - $mktAmountTotal - $qrAuto - $cardEff;
 $shortOverCalc   = $cashTotal - $netCashCalc;
 $totalCommissionCalc = $txTotalCommission + $mktCommissionTotal;
 
@@ -1030,6 +1038,10 @@ body.page-h_carwash_sales_report.sr2 #tx-table .di-inp.xl-pv { background-color:
 body.page-h_carwash_sales_report.sr2 #tx-table td:has(.xl-sel) { outline:0 !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table td:focus-within:has(.xl-sel) { outline:0 !important; }
 body.page-h_carwash_sales_report.sr2 #tx-table .di-inp::selection { background:rgba(37,99,235,.3); }
+/* editable Card Payments box: tinted + dashed amber border so it is obvious it can be typed in */
+body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable { background:#fffbeb !important; border:1.5px dashed #d97706 !important; color:#7c2d12 !important; font-weight:800; }
+body.page-h_carwash_sales_report.sr2 .sr-input.cw-editable:focus { background:#fff !important; border-style:solid !important; box-shadow:0 0 0 3px rgba(217,119,6,.25) !important; }
+body.page-h_carwash_sales_report.sr2-dark .sr-input.cw-editable { background:#2a2110 !important; color:#fcd34d !important; }
 /* Marketing rows */
 body.page-h_carwash_sales_report.sr2 .mkt-hdr, body.page-h_carwash_sales_report.sr2 .mkt-row { grid-template-columns:minmax(0,1fr) 110px 130px 110px 30px !important; gap:6px; }
 body.page-h_carwash_sales_report.sr2 .mkt-hdr { background:var(--inp) !important; border-top:1px solid var(--line); border-bottom:1px solid var(--line) !important; padding:0 12px; }
@@ -1211,8 +1223,8 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="qr_palawan_pay" value="<?= $fmt($qrAuto) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row">
-    <div class="sr-label">Card Payments <span>(auto: MOP column)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="card_payments" value="<?= $fmt($cardAuto) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">Card Payments <span>✎ type to edit · auto from MOP</span></div>
+    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input cw-editable" id="card_payments" value="<?= $fmt($cardEff) ?>" data-manual="<?= $cardManual ? '1' : '0' ?>" oninput="cardTyped()" placeholder="<?= $fmt($cardAuto) ?>" title="Auto-filled from the MOP column. Type an amount to override it; clear the box to go back to auto."></div>
   </div>
 </div>
 
@@ -1749,6 +1761,11 @@ function addMktRow() {
 function delMktRow(btn) { btn.closest('.mkt-row').remove(); mktChanged(); }
 
 // ── Summary recalc (mirrors the workbook's formula chain) ──
+function cardTyped() {
+  const el = document.getElementById('card_payments');
+  el.dataset.manual = el.value.trim() === '' ? '0' : '1';
+  recalc();
+}
 function recalc() {
   const totPriceText = document.getElementById('tx-tot-price')?.textContent || '0';
   const mktAmountText = (document.getElementById('mkt-tot-amount')?.textContent || '₱0').replace('₱','');
@@ -1772,7 +1789,12 @@ function recalc() {
     if (m === 'CARD' || m === 'CARD - CAFE') cardPay += amt; else qrPay += amt;
   });
   setVal('qr_palawan_pay', fmt(qrPay));
-  setVal('card_payments', fmt(cardPay));
+  const cardEl = document.getElementById('card_payments');
+  window.__cardAuto = cardPay;
+  if (cardEl) {
+    if (cardEl.dataset.manual === '1') { cardPay = parseFloat(cardEl.value) || 0; }
+    else { cardEl.placeholder = fmt(cardPay); if (document.activeElement !== cardEl) cardEl.value = fmt(cardPay); }
+  }
 
   const netCash = posReading - expenses - unpaids - discounts - marketing - qrPay - cardPay;
   setVal('net_cash', fmt(netCash));
@@ -1869,6 +1891,7 @@ async function saveAll() {
   fd5.append('sold_gc', gv('sold_gc'));
   fd5.append('qr_palawan_pay', gv('qr_palawan_pay'));
   fd5.append('card_payments', gv('card_payments'));
+  fd5.append('card_manual', (document.getElementById('card_payments')||{dataset:{}}).dataset.manual === '1' ? '1' : '0');
   fd5.append('remarks', document.getElementById('remarks')?.value || '');
 
   const res  = await fetch('h_carwash_sales_report.php', {method:'POST', body:fd5});
