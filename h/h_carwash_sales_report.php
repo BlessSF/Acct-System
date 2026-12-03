@@ -1184,18 +1184,6 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
   </div>
 </div>
 
-<div class="sr2-g" style="--n:2">
-  <div class="sr2-gh">Swipe breakdown<span id="cw2-sum-swipe"></span></div>
-  <div class="sr-row">
-    <div class="sr-label">QR/Palawan Pay <span>(auto: MOP column)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="qr_palawan_pay" value="<?= $fmt($qrAuto) ?>" readonly tabindex="-1"></div>
-  </div>
-  <div class="sr-row">
-    <div class="sr-label">Card Payments <span>(auto: MOP column)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="card_payments" value="<?= $fmt($cardAuto) ?>" readonly tabindex="-1"></div>
-  </div>
-</div>
-
 <div class="sr2-g" style="--n:4">
   <div class="sr2-gh neg">Less from Gross Sales → Net Cash<span id="cw2-sum-less"></span></div>
   <div class="sr-row pink-val">
@@ -1213,6 +1201,18 @@ body.page-h_carwash_sales_report.sr2 .sr2-bar a.btn { white-space:nowrap; }
   <div class="sr-row pink-val">
     <div class="sr-label">Marketing Expense <span>(auto from Marketing)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_expense" value="<?= $fmt($mktAmountTotal) ?>" readonly tabindex="-1"></div>
+  </div>
+</div>
+
+<div class="sr2-g" style="--n:2">
+  <div class="sr2-gh">Swipe breakdown<span id="cw2-sum-swipe"></span></div>
+  <div class="sr-row">
+    <div class="sr-label">QR/Palawan Pay <span>(auto: MOP column)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="qr_palawan_pay" value="<?= $fmt($qrAuto) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row">
+    <div class="sr-label">Card Payments <span>(auto: MOP column)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="card_payments" value="<?= $fmt($cardAuto) ?>" readonly tabindex="-1"></div>
   </div>
 </div>
 
