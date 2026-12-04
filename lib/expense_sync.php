@@ -322,16 +322,21 @@ function stellaCogsSyncEnd(PDO $pdo, int $y, int $m): void {
     } catch (Throwable $e) {}
 }
 
+require_once __DIR__ . '/h_fs_source.php';   // H "Source" switch (Copy of SUM / original Sum)
+
 function expSyncCogsPurchases(PDO $pdo, string $cogsTable, string $expTable, string $store,
                               ?string $date = null, bool $create = true, string $meiTable = '', string $disTable = ''): void {
     $cogsTable = preg_replace('/[^a-z0-9_]/i', '', $cogsTable);
     $expTable  = preg_replace('/[^a-z0-9_]/i', '', $expTable);
     $disTable  = preg_replace('/[^a-z0-9_]/i', '', $disTable);
-    // PURC. source. With a disbursement table: Net of VAT of Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases
-    // (the same numbers the Sum page shows). Without one: the Expenses "purchases" column (old behaviour).
+    // PURC. source. With a disbursement table: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases
+    // (the same numbers the Sum page shows). Net of VAT — except H's Disbursement, which follows the saved H "Source"
+    // switch (lib/h_fs_source.php): Copy of SUM sums Oct & Nov on GROSS, the original Sum is Net of VAT every month.
+    // Without a disbursement table: the Expenses "purchases" column (old behaviour).
     $purcSum = function (string $from, string $to) use ($pdo, $expTable, $disTable): float {
         if ($disTable !== '') {
-            $q = $pdo->prepare("SELECT COALESCE(SUM(net_of_vat),0) FROM `$disTable` WHERE entry_date >= ? AND entry_date <= ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
+            $amtCol = ($disTable === 'h_disbursement') ? hFsAmountColumn($pdo, (int)date('n', strtotime($from))) : 'net_of_vat';
+            $q = $pdo->prepare("SELECT COALESCE(SUM(`$amtCol`),0) FROM `$disTable` WHERE entry_date >= ? AND entry_date <= ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
         } else {
             $q = $pdo->prepare("SELECT COALESCE(SUM(purchases),0) FROM `$expTable` WHERE expense_date >= ? AND expense_date <= ?");
         }

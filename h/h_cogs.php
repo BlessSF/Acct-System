@@ -47,6 +47,11 @@ try {
     }
 } catch (Throwable $e) {}
 
+// ── Source switch: Copy of SUM (Oct & Nov GROSS, other months Net of VAT — like the Excel COGS sheet) or the
+//    original Sum (Net of VAT every month). One saved H setting, shared with the Income Statement (lib/h_fs_source.php).
+require_once __DIR__ . '/../lib/h_fs_source.php';
+$fsSource = hFsSourceResolve($pdo, $_GET['source'] ?? null, $user['name'] ?? null);
+
 // ── PURC. comes from Disbursement ("Purchases - Non-Vat" / "Purchases - Vatable" → H Expenses Purchases) ──
 $__es = __DIR__ . '/../lib/expense_sync.php';
 if (is_file($__es)) {
@@ -101,7 +106,7 @@ function cogsSuggest(PDO $pdo, string $date): array {
         }
         $beg = (float)$v; $lower = date('Y-m-d', strtotime($ms . ' -1 day'));
     }
-    $w = $pdo->prepare("SELECT COALESCE(SUM(net_of_vat),0) FROM h_disbursement WHERE entry_date > ? AND entry_date <= ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
+    $w = $pdo->prepare("SELECT COALESCE(SUM(" . hFsAmountColumn($pdo, $m) . "),0) FROM h_disbursement WHERE entry_date > ? AND entry_date <= ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
     $w->execute([$lower, $date]); $purc = round((float)$w->fetchColumn(), 2);
     $end = 0.0;
     if ($date === date('Y-m-t', strtotime($ms))) {      // end-of-month row → Month End Inventory counted on the last day
@@ -278,7 +283,7 @@ $meiTotal = cogsMeiTotal($pdo, (int)$fYear, (int)$fMonth);
 // ── Materials Purchases (Consumables/CGS) grand total for selected month ─
 // Pulled live from the Disbursement Sum (Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases) — auto-suggests
 // this month's PURC. on a new row, same as END. is auto-suggested from MEI.
-$purcAutoStmt = $pdo->prepare("SELECT COALESCE(SUM(net_of_vat),0) FROM h_disbursement WHERE entry_date BETWEEN ? AND ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
+$purcAutoStmt = $pdo->prepare("SELECT COALESCE(SUM(" . hFsAmountColumn($pdo, (int)$fMonth) . "),0) FROM h_disbursement WHERE entry_date BETWEEN ? AND ? AND account_title IN ('Purchases - Non-Vat','Purchases - Vatable','Carwash Purchases')");
 $purcAutoStmt->execute([sprintf('%04d-%02d-01',$fYear,$fMonth), date('Y-m-t', strtotime(sprintf('%04d-%02d-01',$fYear,$fMonth)))]);
 $purcAuto = (float)$purcAutoStmt->fetchColumn();
 $purcUsedStmt = $pdo->prepare("SELECT COALESCE(SUM(purc),0) FROM h_cogs WHERE store_name='H' AND cogs_year=? AND cogs_month=?");
@@ -524,6 +529,10 @@ include '../layout.php';
       <option value="<?=$y?>" <?=$fYear==$y?'selected':''?>><?=$y?></option>
       <?php endfor; ?>
     </select>
+    <select name="source" class="form-control" style="max-width:260px" onchange="this.form.submit()" title="Which Sum PURC. follows. Copy of SUM = like the Excel COGS sheet (Oct &amp; Nov Gross, other months Net of VAT). Sum (original) = Net of VAT every month. This is one H setting — the Income Statement uses the same choice.">
+      <option value="copy" <?= $fsSource === 'copy' ? 'selected' : '' ?>>Source: Copy of SUM (Excel COGS)</option>
+      <option value="og"   <?= $fsSource === 'og'   ? 'selected' : '' ?>>Source: Sum (original · Net of VAT)</option>
+    </select>
   </form>
   <button class="btn btn-primary addBtn" data-kind="15" onclick="addRow('15')">🗓️ + Mid COGS · <?= substr($months[$fMonth-1],0,3) ?> 15</button>
   <button class="btn btn-primary addBtn" data-kind="last" onclick="addRow('last')">📦 + End of Month COGS · <?= substr($months[$fMonth-1],0,3) ?> <?= date('t', mktime(0,0,0,$fMonth,1,$fYear)) ?></button>
@@ -604,6 +613,7 @@ include '../layout.php';
     <strong>Disbursement Sum (Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases)</strong> for
     <?= $months[$fMonth-1] . ' ' . $fYear ?>:
     <strong style="color:#6d28d9"><?= number_format($purcAuto,2) ?></strong>
+    <span>(<?= hFsBasis($fsSource, (int)$fMonth) === 'gross' ? 'Gross incl. VAT' : 'Net of VAT' ?> · Source: <?= $fsSource === 'copy' ? 'Copy of SUM' : 'Sum original' ?>)</span>
     <?php if ($purcAuto == 0): ?>
       <span style="color:#dc3545"> — No Purchases entries found for this month yet.</span>
     <?php endif; ?>
@@ -635,7 +645,7 @@ include '../layout.php';
           </td>
           <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input beg-auto-field" value="<?= number_format((float)$r['beg'],2) ?>"
                      placeholder="0.00" oninput="changed(this)" onblur="fmtBlur(this)" onfocus="this.select()" onkeydown="autoKey(this,event)"></td>
-          <td title="Auto from Disbursement: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases (net of VAT, same as the Sum)"><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input purc-auto-field" value="<?= number_format((float)$r['purc'],2) ?>"
+          <td title="Auto from Disbursement: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases (<?= hFsBasis($fsSource, (int)$fMonth) === 'gross' ? 'Gross incl. VAT' : 'Net of VAT' ?> — Source: <?= $fsSource === 'copy' ? 'Copy of SUM' : 'Sum original' ?>)"><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input purc-auto-field" value="<?= number_format((float)$r['purc'],2) ?>"
                      placeholder="0.00" readonly tabindex="-1" style="background:#f5f3ff;color:#6d28d9;font-weight:700"></td>
           <td title="Auto-suggested from Month End Inventory grand total (<?= number_format($meiTotal,2) ?>) — editable">
             <input type="text" inputmode="decimal" autocomplete="off" class="cogs-input end-auto-field"
@@ -679,7 +689,7 @@ include '../layout.php';
 </div>
 
 <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-  <span style="font-family:var(--font-m);font-size:.66rem;color:var(--subtext)">Mid COGS (15th) and End of Month COGS · changes save automatically · PURC. = this month's purchases from the Disbursement</span>
+  <span style="font-family:var(--font-m);font-size:.66rem;color:var(--subtext)">Mid COGS (15th) and End of Month COGS · changes save automatically · PURC. = this month's purchases from the Disbursement · Source: <?= $fsSource === 'copy' ? 'Copy of SUM (Oct &amp; Nov Gross, other months Net of VAT)' : 'Sum original (Net of VAT)' ?></span>
 </div>
 
   </div></div>
@@ -709,7 +719,7 @@ const ROW_HTML = (d) => `
       <input type="date" class="date-input" value="${d}" readonly tabindex="-1" title="15th = Mid COGS · last day = End of Month COGS" style="pointer-events:none;opacity:.85">
     </td>
     <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input beg-auto-field" value="" placeholder="0.00" oninput="changed(this)" onblur="fmtBlur(this)" onfocus="this.select()" onkeydown="autoKey(this,event)" style="background:#eff6ff;color:#1d4ed8;font-weight:700" title="Auto: previous row's END (or last month's END)"></td>
-    <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input purc-auto-field" value="" placeholder="0.00" readonly tabindex="-1" style="background:#f5f3ff;color:#6d28d9;font-weight:700" title="Auto from Disbursement: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases (net of VAT, same as the Sum)"></td>
+    <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input purc-auto-field" value="" placeholder="0.00" readonly tabindex="-1" style="background:#f5f3ff;color:#6d28d9;font-weight:700" title="Auto from Disbursement: Purchases - Non-Vat + Purchases - Vatable + Carwash Purchases (<?= hFsBasis($fsSource, (int)$fMonth) === 'gross' ? 'Gross incl. VAT' : 'Net of VAT' ?> — Source: <?= $fsSource === 'copy' ? 'Copy of SUM' : 'Sum original' ?>)"></td>
     <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input end-auto-field" value="" placeholder="0.00" oninput="changed(this)" onblur="fmtBlur(this)" onfocus="this.select()" onkeydown="autoKey(this,event)" style="background:#fff8e1;color:#b45309;font-weight:700"></td>
     <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input cos-field" value="0.00" readonly tabindex="-1"></td>
     <td><input type="text" inputmode="decimal" autocomplete="off" class="cogs-input mktg-field" value="" placeholder="0.00" oninput="changed(this)" onblur="fmtBlur(this)" onfocus="this.select()" onkeydown="autoKey(this,event)"></td>

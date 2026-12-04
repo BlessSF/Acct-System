@@ -32,11 +32,16 @@ $year  = (int)($_GET['year']  ?? date('Y'));
 $month = (int)($_GET['month'] ?? date('n'));
 if ($year  < 2000 || $year  > 2100) $year  = (int)date('Y');
 if ($month < 1    || $month > 12)   $month = (int)date('n');
-// Source of the figures: 'copy' = Copy of SUM (default, like the Excel FS) · 'og' = original SUM (H Sum page)
-$source  = (($_GET['source'] ?? 'copy') === 'og') ? 'og' : 'copy';
-// Months that Copy of SUM sums on GROSS (Excel: Oct '10'!I:I and Nov '11'!I:I); every other month is NET OF VAT (column K).
-// Keep in sync with $GROSS_MONTHS in h_sum_copy.php.
-const IS_COPY_GROSS_MONTHS = [10, 11];
+// Source of the figures: 'copy' = Copy of SUM (default, like the Excel FS) · 'og' = original SUM (H Sum page).
+// One saved H setting shared with H COGS (lib/h_fs_source.php): picking it here also switches COGS PURC./COS, so the
+// Cost of Sales line follows the same source. The Oct & Nov GROSS months are listed there (H_FS_GROSS_MONTHS).
+require_once '../lib/h_fs_source.php';
+require_once '../lib/expense_sync.php';
+$source = hFsSourceResolve($pdo, $_GET['source'] ?? null, $user['name'] ?? null);
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    // bring the stored COGS (PURC./COS) in line with the source in force before Cost of Sales is read below
+    try { expSyncCogsPurchases($pdo, 'h_cogs', 'h_expenses', 'H', null, false, '', 'h_disbursement'); } catch (Throwable $e) {}
+}
 $compare = !isset($_GET['year']) ? true : (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
 $prevY = $month === 1 ? $year - 1 : $year;
 $prevM = $month === 1 ? 12 : $month - 1;
@@ -116,11 +121,6 @@ if ($source === 'copy') {
     $FS_LINES['salaries'][1]           = ['Salaries and Wages', 'Management Fees'];
     $FS_LINES['management'][1]         = [];
 }
-// Amount basis of one month for the chosen source
-function hIsBasis(string $source, int $m): string
-{
-    return ($source === 'copy' && in_array($m, IS_COPY_GROSS_MONTHS, true)) ? 'gross' : 'net';
-}
 const IS_VAR_KEYS   = ['equipment_supplies', 'depreciation', 'transport_fuel', 'lpg'];
 const IS_FIXED_KEYS = ['rent', 'water_elec', 'drinking_water', 'pest', 'common_area', 'exhaust', 'salaries'];
 const IS_ADMIN_KEYS = ['office', 'gov_premium', 'medical', 'commission', 'bank_fees', 'staff_meal', 'representation', 'professional',
@@ -134,7 +134,7 @@ $norm = function ($s) { $s = preg_replace('/\s+/', ' ', trim((string)$s)); retur
 // ── Build one month ───────────────────────────────────────
 function hIsBuild(PDO $pdo, int $y, int $m, string $source, array $FS_LINES, array $OTHER_TITLE_GROUPS, callable $norm): array
 {
-    $basis = hIsBasis($source, $m);   // 'gross' or 'net' for this month
+    $basis = hFsBasis($source, $m);   // 'gross' or 'net' for this month
     // Disbursement totals per account title
     $sums = [];
     $total = 0.0;
@@ -350,7 +350,7 @@ include '../layout.php';
       <option value="<?= $y ?>" <?= $y === $year ? 'selected' : '' ?>><?= $y ?></option>
       <?php endfor; ?>
     </select>
-    <select name="source" class="form-control" style="max-width:260px" onchange="this.form.submit()" title="Which Sum the expense lines follow. Copy of SUM = like the Excel FS (Oct &amp; Nov Gross, other months Net of VAT). Sum (original) = Net of VAT every month.">
+    <select name="source" class="form-control" style="max-width:260px" onchange="this.form.submit()" title="Which Sum the expense lines and Cost of Sales follow. Copy of SUM = like the Excel FS (Oct &amp; Nov Gross, other months Net of VAT). Sum (original) = Net of VAT every month. One H setting — H COGS uses the same choice.">
       <option value="copy" <?= $source === 'copy' ? 'selected' : '' ?>>Source: Copy of SUM (Excel FS)</option>
       <option value="og"   <?= $source === 'og'   ? 'selected' : '' ?>>Source: Sum (original · Net of VAT)</option>
     </select>

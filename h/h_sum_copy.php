@@ -35,7 +35,9 @@ $YEAR = (int)($_GET['year'] ?? date('Y'));
 // Which months use GROSS instead of NET OF VAT — copied from the Excel
 // "Copy of SUM" sheet, where Oct ('10'!I:I) and Nov ('11'!I:I) sum column I
 // (GROSS) while every other month sums column K (NET OF VAT).
-$GROSS_MONTHS = [10, 11];
+// The list lives in lib/h_fs_source.php (shared with H COGS + Income Statement).
+require_once '../lib/h_fs_source.php';
+$GROSS_MONTHS = hFsGrossMonths();
 
 // ── CSV Export ────────────────────────────────────────────
 if (isset($_GET['export_csv'])) {
