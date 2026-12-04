@@ -662,7 +662,6 @@ input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner
       <option value="<?=$y?>" <?=$fYear==$y?'selected':''?>><?=$y?></option>
       <?php endfor; ?>
     </select>
-    <button type="button" class="cf-btn" onclick="saveNow()"><?= $ico['save'] ?> Save now</button>
     <a href="h_cashflow.php?export_csv=1&month=<?=$fMonth?>&year=<?=$fYear?>" class="cf-btn"><?= $ico['down'] ?> Download CSV</a>
   </form>
   <span id="saveStatus" class="cf-autosave <?= $saved ? 'saved' : '' ?>"><span class="dot"></span><span id="saveStatusText"><?= $saved ? 'All changes saved' : 'Auto-save on' ?></span></span>

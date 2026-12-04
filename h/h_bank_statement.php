@@ -147,6 +147,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             echo json_encode(['ok' => false, 'msg' => 'This date is locked. Ask management to unlock it before editing.']);
             exit;
         }
+        // Auto-save sends every section's rows together with the main
+        // fields in ONE request, so rows and totals can't drift apart.
+        if (isset($_POST['sections'])) {
+            $all = json_decode($_POST['sections'], true) ?: [];
+            $del = $pdo->prepare("DELETE FROM h_bank_statement_rows WHERE store_name='H' AND report_date=? AND section=?");
+            $ins = $pdo->prepare("INSERT INTO h_bank_statement_rows (store_name,report_date,section,item_name,amount,sort_order) VALUES ('H',?,?,?,?,?)");
+            foreach ($all as $secKey => $secRows) {
+                if (!isset($SECTIONS[$secKey]) || !is_array($secRows)) continue;
+                $del->execute([$reportDate, $secKey]);
+                foreach ($secRows as $i => $r) {
+                    $ins->execute([$reportDate, $secKey, $r['name'] ?? null, (float)($r['amount'] ?? 0), $i]);
+                }
+            }
+        }
         $openingBalance = (float)($_POST['opening_balance'] ?? 0);
         $roiPullOut     = (float)($_POST['roi_pull_out'] ?? 0);
         $remarks        = trim((string)($_POST['remarks'] ?? ''));
@@ -171,7 +185,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             closing_balance=VALUES(closing_balance), net_change=VALUES(net_change), remarks=VALUES(remarks), saved_by=VALUES(saved_by)")
             ->execute([$reportDate, $openingBalance, $roiPullOut, $closingBalance, $netChange, $remarks, $user['name']]);
 
-        echo json_encode(['ok' => true, 'closing_balance' => $closingBalance, 'net_change' => $netChange]);
+        echo json_encode(['ok' => true, 'closing_balance' => $closingBalance, 'net_change' => $netChange, 'saved_at' => date('g:i:s A')]);
     } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => $e->getMessage()]); }
     exit;
 }
@@ -299,7 +313,14 @@ include '../layout.php';
 .bs-btn:hover { background:var(--surf2); border-color:#aab1bb; }
 .bs-btn.primary { background:var(--bs-green); border-color:var(--bs-green); color:#fff; box-shadow:0 2px 6px rgba(15,123,92,.25); }
 .bs-btn.primary:hover { background:#0b6249; border-color:#0b6249; }
-.bs-save-status { font-family:var(--font-m); font-size:.72rem; color:var(--subtext); min-width:70px; }
+.bs-autosave { display:inline-flex; align-items:center; gap:8px; font-family:var(--font-m); font-size:.72rem; font-weight:600; color:var(--subtext); padding:7px 12px; border-radius:999px; background:var(--surf2); border:1px solid var(--border); }
+.bs-autosave .dot { width:8px; height:8px; border-radius:50%; background:#9ca3af; }
+.bs-autosave.saved  { color:#047857; background:#ecfdf5; border-color:#a7f3d0; } .bs-autosave.saved .dot { background:#10b981; }
+.bs-autosave.saving { color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe; } .bs-autosave.saving .dot { background:#3b82f6; animation:bsPulse 1s infinite; }
+.bs-autosave.dirty  { color:#92660a; background:#fffbeb; border-color:#fde68a; } .bs-autosave.dirty .dot { background:#f59e0b; }
+.bs-autosave.error  { color:#b91c1c; background:#fef2f2; border-color:#fecaca; } .bs-autosave.error .dot { background:#ef4444; }
+.bs-autosave.locked { color:#9f1239; background:#fff1f2; border-color:#fecdd3; } .bs-autosave.locked .dot { background:#f43f5e; }
+@keyframes bsPulse { 50% { opacity:.3; } }
 
 .locked-banner {
   display:flex; align-items:center; gap:10px;
@@ -509,10 +530,9 @@ $secDot = ['cash_in_bank' => 'var(--bs-green)', 'accounts_receivable' => 'var(--
 <div class="bs-controls">
   <form method="GET">
     <label class="bs-date-label" for="bsDate">Date Ends</label>
-    <input type="date" id="bsDate" name="date" class="bs-date-input" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
-    <button type="button" class="bs-btn primary" onclick="saveAll()"><?= $ico['save'] ?> Save All</button>
+    <input type="date" id="bsDate" name="date" class="bs-date-input" value="<?= htmlspecialchars($fDate) ?>" onchange="switchDate(this.form)">
     <a href="h_bank_statement.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="bs-btn"><?= $ico['down'] ?> Download CSV</a>
-    <span id="saveStatus" class="bs-save-status"></span>
+    <span id="saveStatus" class="bs-autosave <?= $locked ? 'locked' : 'saved' ?>"><span class="dot"></span><span id="saveStatusText"><?= $locked ? 'Locked — read-only' : 'Auto-save on' ?></span></span>
   </form>
 
   <?php if ($canLock): ?>
@@ -648,13 +668,13 @@ function addRow(section) {
     <td class="col-amt"><input class="bs-inp num" type="number" step="0.01" placeholder="0.00" oninput="recalc()"></td>
     <td class="col-act"><button class="btn-del-row" type="button" title="Remove row" onclick="delRow(this,'${section}')">${DEL_ICON}</button></td>`;
   section_el.appendChild(tr);
-  recalc();
   tr.querySelector('input').focus();
+  changed();
 }
 function delRow(btn, section) {
   if (REPORT_LOCKED) return;
   btn.closest('tr').remove();
-  recalc();
+  changed();
 }
 
 // ── Recalculate section totals + balances ───────────────────
@@ -696,49 +716,78 @@ function recalc() {
   }
 }
 
-// ── Save All ─────────────────────────────────────────────────
-async function saveAll() {
-  if (REPORT_LOCKED) {
-    showToast('🔒 This date is locked and cannot be edited.', 'error');
-    return;
-  }
-  const status = document.getElementById('saveStatus');
-  status.textContent = 'Saving…';
+// ── Auto-save ────────────────────────────────────────────────
+// Every edit (typing, add/remove row, opening balance, ROI, remarks)
+// saves by itself ~0.8s after you stop. One request carries everything.
+let dirty = false, saving = null, timer = null, again = false, retry = null;
+const statusEl = document.getElementById('saveStatus');
+const statusTx = document.getElementById('saveStatusText');
+function setStatus(cls, text) { if (!statusEl) return; statusEl.className = 'bs-autosave ' + cls; statusTx.textContent = text; }
 
-  // 1. Save each section's rows
-  for (const sec of SECTIONS) {
-    const section_el = document.querySelector(`.bs-section[data-section="${sec}"]`);
-    const rows = [];
-    section_el.querySelectorAll('tbody.bs-body tr.bs-row-tr').forEach(tr => {
-      const inps = tr.querySelectorAll('input');
-      rows.push({ name: inps[0]?.value || '', amount: parseFloat(inps[1]?.value) || 0 });
-    });
-    const fd = new FormData();
-    fd.append('ajax_save_rows', '1');
-    fd.append('report_date', FDATE);
-    fd.append('section', sec);
-    fd.append('rows', JSON.stringify(rows));
-    await fetch('h_bank_statement.php', { method: 'POST', body: fd });
-  }
-
-  // 2. Save main fields
-  const fd2 = new FormData();
-  fd2.append('ajax_save', '1');
-  fd2.append('report_date', FDATE);
-  fd2.append('opening_balance', parseFloat(document.getElementById('opening_balance').value) || 0);
-  fd2.append('roi_pull_out', parseFloat(document.getElementById('roi_pull_out').value) || 0);
-  fd2.append('remarks', document.getElementById('remarks').value || '');
-
-  const res = await fetch('h_bank_statement.php', { method: 'POST', body: fd2 });
-  const data = await res.json();
-  if (data.ok) {
-    status.textContent = '✓ Saved'; status.style.color = 'var(--accent)';
-    showToast('✓ Bank statement saved', 'success');
-  } else {
-    showToast('❌ ' + data.msg, 'error'); status.textContent = '❌ Error';
-  }
-  setTimeout(() => { status.textContent = ''; }, 4000);
+function changed() {
+  recalc();
+  if (REPORT_LOCKED) return;
+  dirty = true;
+  setStatus('dirty', 'Unsaved changes…');
+  clearTimeout(timer); clearTimeout(retry);
+  timer = setTimeout(() => save(), 800);
 }
+
+function collectSections() {
+  const out = {};
+  SECTIONS.forEach(sec => {
+    out[sec] = [...document.querySelectorAll(`.bs-section[data-section="${sec}"] tbody.bs-body tr.bs-row-tr`)].map(tr => {
+      const i = tr.querySelectorAll('input');
+      return { name: i[0]?.value || '', amount: parseFloat(i[1]?.value) || 0 };
+    });
+  });
+  return out;
+}
+
+function save(opts = {}) {
+  clearTimeout(timer);
+  if (REPORT_LOCKED) return Promise.resolve();
+  if (saving) { again = true; return saving; }
+  dirty = false;
+  setStatus('saving', 'Saving…');
+  const fd = new FormData();
+  fd.append('ajax_save', '1');
+  fd.append('report_date', FDATE);
+  fd.append('opening_balance', parseFloat(document.getElementById('opening_balance').value) || 0);
+  fd.append('roi_pull_out', parseFloat(document.getElementById('roi_pull_out').value) || 0);
+  fd.append('remarks', document.getElementById('remarks').value || '');
+  fd.append('sections', JSON.stringify(collectSections()));
+  saving = (async () => {
+    try {
+      const res  = await fetch('h_bank_statement.php', { method: 'POST', body: fd, keepalive: !!opts.keepalive });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.msg || 'Save failed');
+      if (!dirty) setStatus('saved', 'Saved ' + (data.saved_at || ''));
+    } catch (e) {
+      dirty = true;
+      setStatus('error', 'Not saved — retrying…');
+      showToast('❌ ' + e.message, 'error');
+      retry = setTimeout(() => save(), 5000);
+    } finally {
+      saving = null;
+      if (again) { again = false; save(); }
+    }
+  })();
+  return saving;
+}
+
+async function switchDate(form) {            // never lose edits when changing date
+  clearTimeout(timer);
+  if (dirty) await save(); else if (saving) await saving;
+  form.submit();
+}
+window.addEventListener('beforeunload', () => { if (dirty) save({ keepalive: true }); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save({ keepalive: true }); });
+
+// Any typing inside the page triggers recalculation + auto-save
+document.querySelector('.bs-layout').addEventListener('input', e => {
+  if (e.target.matches('input, textarea') && !e.target.readOnly) changed();
+});
 
 function showToast(msg, type) {
   const t = document.createElement('div');
