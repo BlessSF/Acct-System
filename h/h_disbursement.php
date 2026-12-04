@@ -703,6 +703,16 @@ include '../layout.php';
      onmouseout="this.style.background='#F9A825';this.style.transform=''">
     📋 Sum
   </a>
+  <a href="h_sum_copy.php?year=<?= date('Y') ?>"
+     style="display:inline-flex;align-items:center;gap:7px;padding:9px 18px;
+            background:#FB8C00;color:#fff;border-radius:9px;text-decoration:none;
+            font-family:var(--font-h);font-size:.82rem;font-weight:700;
+            box-shadow:0 2px 8px rgba(251,140,0,.3);transition:background .15s,transform .15s;
+            white-space:nowrap"
+     onmouseover="this.style.background='#E65100';this.style.transform='translateY(-1px)'"
+     onmouseout="this.style.background='#FB8C00';this.style.transform=''">
+    📋 Copy of Sum
+  </a>
   <a href="h_tb.php?year=<?= date('Y') ?>"
      style="display:inline-flex;align-items:center;gap:7px;padding:9px 18px;
             background:#37474F;color:#fff;border-radius:9px;text-decoration:none;
@@ -742,6 +752,9 @@ include '../layout.php';
   </a>
   <a href="h_sum.php?year=<?= date('Y') ?>" class="btn btn-ghost btn-sm" style="color:#5D4037;border-color:rgba(249,168,37,.4);background:rgba(249,168,37,.08);font-weight:600">
     📋 Sum
+  </a>
+  <a href="h_sum_copy.php?year=<?= date('Y') ?>" class="btn btn-ghost btn-sm" style="color:#E65100;border-color:rgba(251,140,0,.45);background:rgba(251,140,0,.08);font-weight:600">
+    📋 Copy of Sum
   </a>
   <a href="h_tb.php?year=<?= date('Y') ?>" class="btn btn-ghost btn-sm" style="color:#37474F;border-color:rgba(55,71,79,.3);background:rgba(55,71,79,.06);font-weight:600">
     🗂 TB
