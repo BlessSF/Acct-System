@@ -8,6 +8,10 @@
 //    Sales Discount   ← H Summary Report (Discount total)
 //    Cost of Sales    ← H COGS page (Cost of Sales of the month)
 //    Expense lines    ← H Disbursement, grouped by Account Title (see $FS_LINES below)
+//  Source selector (?source=copy|og):
+//    copy = "Copy of SUM" of the workbook  → Oct & Nov use GROSS, other months NET OF VAT,
+//           and the Nov "Copy of FS" line grouping            (default — what the Excel FS uses)
+//    og   = original "SUM" / H Sum page    → NET OF VAT for every month, original line grouping
 //  Typed here (saved automatically): Other Income, Depreciation, VAT Payment, ROI WW&Owner
 // ============================================================
 require_once '../config.php';
@@ -28,7 +32,11 @@ $year  = (int)($_GET['year']  ?? date('Y'));
 $month = (int)($_GET['month'] ?? date('n'));
 if ($year  < 2000 || $year  > 2100) $year  = (int)date('Y');
 if ($month < 1    || $month > 12)   $month = (int)date('n');
-$basis   = (($_GET['basis'] ?? 'net') === 'gross') ? 'gross' : 'net';      // net = Copy of SUM (Nov onward uses the NET OF VAT column); gross = how October was done
+// Source of the figures: 'copy' = Copy of SUM (default, like the Excel FS) · 'og' = original SUM (H Sum page)
+$source  = (($_GET['source'] ?? 'copy') === 'og') ? 'og' : 'copy';
+// Months that Copy of SUM sums on GROSS (Excel: Oct '10'!I:I and Nov '11'!I:I); every other month is NET OF VAT (column K).
+// Keep in sync with $GROSS_MONTHS in h_sum_copy.php.
+const IS_COPY_GROSS_MONTHS = [10, 11];
 $compare = !isset($_GET['year']) ? true : (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
 $prevY = $month === 1 ? $year - 1 : $year;
 $prevM = $month === 1 ? 12 : $month - 1;
@@ -72,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
 // ── FS lines → Account Titles of the H Disbursement (edit here to change the grouping) ──
 $FS_LINES = [
     'equipment_supplies' => ['Equipment and Supplies',            ['Kitchen Supplies', 'Other Equipment']],
-    'transport_fuel'     => ['Transportation and Fuel',           ['Fare & Transportation', 'Fuel & Oil']],
+    'transport_fuel'     => ['Transportation and Fuel',           ['Fare & Transportation', 'Fuel & Oil', 'Delivery Expense']],
     'lpg'                => ['LPG',                               ['Solane']],
     'rent'               => ['Rent',                              ['Rent']],
     'water_elec'         => ['Water and Electricity',             ['Water', 'Light', 'Telephone, Light & Water']],
@@ -100,6 +108,19 @@ $FS_LINES = [
     'misc'               => ['Miscellaneous Expense',             ['Miscellaneous']],              // Excel FS: ='Copy of SUM'!E19
     'roi_sound'          => ['ROI (SOUND AND CCTV SYSTEM)',       ['ROI']],
 ];
+// Copy of SUM → follows the Nov "Copy of FS" sheet: Office Equipment sits under Equipment and Supplies,
+// and Management Fees under Salaries (the 'og' grouping above is the original SUM / FS layout).
+if ($source === 'copy') {
+    $FS_LINES['equipment_supplies'][1] = ['Office Equipment', 'Other Equipment', 'Kitchen Supplies'];
+    $FS_LINES['office'][1]             = ['Office Supplies'];
+    $FS_LINES['salaries'][1]           = ['Salaries and Wages', 'Management Fees'];
+    $FS_LINES['management'][1]         = [];
+}
+// Amount basis of one month for the chosen source
+function hIsBasis(string $source, int $m): string
+{
+    return ($source === 'copy' && in_array($m, IS_COPY_GROSS_MONTHS, true)) ? 'gross' : 'net';
+}
 const IS_VAR_KEYS   = ['equipment_supplies', 'depreciation', 'transport_fuel', 'lpg'];
 const IS_FIXED_KEYS = ['rent', 'water_elec', 'drinking_water', 'pest', 'common_area', 'exhaust', 'salaries'];
 const IS_ADMIN_KEYS = ['office', 'gov_premium', 'medical', 'commission', 'bank_fees', 'staff_meal', 'representation', 'professional',
@@ -111,8 +132,9 @@ $OTHER_TITLE_GROUPS = [   // titles that are real but not an expense line of thi
 $norm = function ($s) { $s = preg_replace('/\s+/', ' ', trim((string)$s)); return function_exists('mb_strtolower') ? mb_strtolower($s) : strtolower($s); };
 
 // ── Build one month ───────────────────────────────────────
-function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, array $OTHER_TITLE_GROUPS, callable $norm): array
+function hIsBuild(PDO $pdo, int $y, int $m, string $source, array $FS_LINES, array $OTHER_TITLE_GROUPS, callable $norm): array
 {
+    $basis = hIsBasis($source, $m);   // 'gross' or 'net' for this month
     // Disbursement totals per account title
     $sums = [];
     $total = 0.0;
@@ -205,7 +227,7 @@ function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, arra
 
     $L = hIsTotals($L);
     return ['L' => $L, 'cnt' => $cnt, 'man' => $man, 'netSalesTyped' => $netSalesTyped, 'depCarried' => $depCarried,
-            'cogsRows' => (int)$cogsRows, 'purch' => $purch, 'purchCnt' => $purchCnt, 'unmapped' => $unmapped, 'total' => $total];
+            'cogsRows' => (int)$cogsRows, 'purch' => $purch, 'purchCnt' => $purchCnt, 'unmapped' => $unmapped, 'total' => $total, 'basis' => $basis];
 }
 function hIsTotals(array $L): array
 {
@@ -223,13 +245,17 @@ function hIsTotals(array $L): array
     return $L;
 }
 
-$cur  = hIsBuild($pdo, $year, $month, $basis, $FS_LINES, $OTHER_TITLE_GROUPS, $norm);
-$prev = $compare ? hIsBuild($pdo, $prevY, $prevM, $basis, $FS_LINES, $OTHER_TITLE_GROUPS, $norm) : null;
+$cur  = hIsBuild($pdo, $year, $month, $source, $FS_LINES, $OTHER_TITLE_GROUPS, $norm);
+$prev = $compare ? hIsBuild($pdo, $prevY, $prevM, $source, $FS_LINES, $OTHER_TITLE_GROUPS, $norm) : null;
 
 $monthLabel = strtoupper(date('F Y', mktime(0, 0, 0, $month, 1, $year)));
 $prevLabel  = strtoupper(date('F Y', mktime(0, 0, 0, $prevM, 1, $prevY)));
 
 $money = function ($n) { $n = (float)$n; return abs($n) < 0.005 ? '—' : number_format($n, 2, '.', ','); };
+$srcLabel = $source === 'copy'
+    ? 'Copy of SUM (Oct &amp; Nov = Gross, other months = Net of VAT)'
+    : 'Sum – original (Net of VAT, all months)';
+$basisLabel = fn($b) => $b === 'net' ? 'Net of VAT' : 'Gross (incl. VAT)';
 $pctOf = function ($n, $base) { return (abs($n) < 0.005 || abs($base) < 0.005) ? '' : number_format($n / $base * 100, 0) . '%'; };
 
 // ── Row layout (mirrors the FS sheet) ─────────────────────
@@ -324,9 +350,9 @@ include '../layout.php';
       <option value="<?= $y ?>" <?= $y === $year ? 'selected' : '' ?>><?= $y ?></option>
       <?php endfor; ?>
     </select>
-    <select name="basis" class="form-control" style="max-width:170px" onchange="this.form.submit()" title="Copy of SUM / H Sum use Net of VAT (October was Gross)">
-      <option value="net"   <?= $basis === 'net'   ? 'selected' : '' ?>>Amount: Net of VAT (as H Sum)</option>
-      <option value="gross" <?= $basis === 'gross' ? 'selected' : '' ?>>Amount: Gross</option>
+    <select name="source" class="form-control" style="max-width:260px" onchange="this.form.submit()" title="Which Sum the expense lines follow. Copy of SUM = like the Excel FS (Oct &amp; Nov Gross, other months Net of VAT). Sum (original) = Net of VAT every month.">
+      <option value="copy" <?= $source === 'copy' ? 'selected' : '' ?>>Source: Copy of SUM (Excel FS)</option>
+      <option value="og"   <?= $source === 'og'   ? 'selected' : '' ?>>Source: Sum (original · Net of VAT)</option>
     </select>
     <label style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext);display:flex;align-items:center;gap:6px;cursor:pointer">
       <input type="checkbox" name="compare" value="1" <?= $compare ? 'checked' : '' ?> onchange="this.form.submit()"> Show previous month
@@ -344,7 +370,7 @@ include '../layout.php';
 <div class="is-card">
   <div class="fs-title">
     <b>HERO INCOME STATEMENT <?= (int)$year ?></b>
-    <span>H Branch · expenses from H Disbursement by Account Title · shown as <?= $basis === 'net' ? 'Net of VAT' : 'Gross (incl. VAT)' ?></span>
+    <span>H Branch · expenses from H Disbursement by Account Title · Source: <?= $srcLabel ?> · <?= htmlspecialchars(ucfirst(strtolower($monthLabel))) ?> shown as <?= $basisLabel($cur['basis']) ?><?php if ($prev && $prev['basis'] !== $cur['basis']): ?>, <?= htmlspecialchars(ucfirst(strtolower($prevLabel))) ?> as <?= $basisLabel($prev['basis']) ?><?php endif; ?></span>
   </div>
 
   <table class="fs-table" id="fsTable">
@@ -401,7 +427,7 @@ include '../layout.php';
   </table>
 
   <div class="is-note">
-    <b>Check — <?= htmlspecialchars(ucfirst(strtolower($monthLabel))) ?> disbursement</b> (<?= $basis === 'net' ? 'Net of VAT' : 'Gross' ?>): total entered <b><?= $money($cur['total']) ?></b><br>
+    <b>Check — <?= htmlspecialchars(ucfirst(strtolower($monthLabel))) ?> disbursement</b> (<?= $cur['basis'] === 'net' ? 'Net of VAT' : 'Gross' ?> · Source: <?= $source === 'copy' ? 'Copy of SUM' : 'Sum original' ?>): total entered <b><?= $money($cur['total']) ?></b><br>
     Purchases going to Cost of Sales (Purchases Non-Vat + Vatable + Carwash): <b><?= $money($cur['purch']) ?></b> (<?= (int)$cur['purchCnt'] ?> entries) — these are in COGS, not in the expense lines.<br>
     <?php if ($cur['unmapped']): ?>
       <span class="bad">Not in the statement (no line for these Account Titles — add them to a line in <code>$FS_LINES</code> or check the title name):</span>
