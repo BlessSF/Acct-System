@@ -60,6 +60,36 @@ try { $pdo->exec("ALTER TABLE `h_cashflow` ADD COLUMN `depreciation` decimal(12,
 try { $pdo->exec("ALTER TABLE `h_cashflow` ADD COLUMN `net_cf_operations` decimal(12,2) NOT NULL DEFAULT 0.00"); } catch (Throwable $ignored) {}
 try { $pdo->exec("ALTER TABLE `h_cashflow` ADD COLUMN `net_cf_financing` decimal(12,2) NOT NULL DEFAULT 0.00"); } catch (Throwable $ignored) {}
 try { $pdo->exec("ALTER TABLE `h_cashflow` ADD COLUMN `net_increase_cash` decimal(12,2) NOT NULL DEFAULT 0.00"); } catch (Throwable $ignored) {}
+// ── Columns for the full Excel layout (Other Operation Sales, Investing
+//    Activities, other Financing receipts, (Short) Over) ───────────────
+foreach ([
+    'other_op_sales','inv_sales_ppe','fees_income','ppe_purchase','other_inv_paid',
+    'other_fin_receipts','net_cf_investing','short_over',
+] as $__col) {
+    try { $pdo->exec("ALTER TABLE `h_cashflow` ADD COLUMN `$__col` decimal(12,2) NOT NULL DEFAULT 0.00"); } catch (Throwable $ignored) {}
+}
+
+// ── Excel formulas in one place (CASHFLOW sheet) ──────────────────────
+//   Net Cash Flow from Operations  = Collections + Other Op Sales − Inventory − Admin Expenses
+//   Net Cash Flow from Investing   = Sales of P&E + Fees Income − Purchase of P&E − Other paid
+//   Net Cash Flow from Financing   = Add Back Depreciation + Other receipts − Management Withdrawals
+//   Cash at End of Month           = Cash at Beginning + Ops + Investing + Financing − Pull Out ROI
+//   Net Increase in Cash           = Cash at End − Cash at Beginning
+//   (Short) Over                   = Closing Balance (Bank Statement) − Cash at End
+// "Cash paid for" lines are outflows: they are always subtracted, whether
+// typed as 1,000 or -1,000 (same as the Excel, where they show in red).
+function cfCompute(float $beg, array $v, float $wdTotal, ?float $closing): array {
+    $ops = $v['sales'] + $v['other_op_sales'] - abs($v['inv_purchases']) - abs($v['expenses']);
+    $inv = $v['inv_sales_ppe'] + $v['fees_income'] - abs($v['ppe_purchase']) - abs($v['other_inv_paid']);
+    $fin = $v['depreciation'] + $v['other_fin_receipts'] - abs($wdTotal);
+    $end = $beg + $ops + $inv + $fin - $v['pull_out_roi'];
+    return [
+        'ops' => $ops, 'inv' => $inv, 'fin' => $fin,
+        'net' => $end - $beg, 'end' => $end,
+        'short_over' => $closing !== null ? $closing - $end : null,
+    ];
+}
+
 
 // ── Management Withdrawals — itemized "Cash paid for" rows ─
 $pdo->exec("CREATE TABLE IF NOT EXISTS `h_cashflow_withdrawal_rows` (
@@ -259,67 +289,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save_withdrawal_
     exit;
 }
 
-// ── AJAX: Save main fields ──────────────────────────────────
+// ── AJAX: Save everything in one request (auto-save) ────────
+//    Main fields + (optionally) the Management Withdrawal rows.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
     header('Content-Type: application/json');
     try {
-        $pullOutRoi   = (float)($_POST['pull_out_roi'] ?? 0);
-        $sales        = (float)($_POST['sales']        ?? 0);
-        $invPurc      = abs((float)($_POST['inv_purchases'] ?? 0));
-        $expenses     = abs((float)($_POST['expenses']     ?? 0));
-        $depreciation = (float)($_POST['depreciation'] ?? 0);
+        $f = fn($k) => (float)($_POST[$k] ?? 0);
+        $v = [
+            'pull_out_roi'       => $f('pull_out_roi'),
+            'sales'              => $f('sales'),
+            'other_op_sales'     => $f('other_op_sales'),
+            'inv_purchases'      => abs($f('inv_purchases')),
+            'expenses'           => abs($f('expenses')),
+            'inv_sales_ppe'      => $f('inv_sales_ppe'),
+            'fees_income'        => $f('fees_income'),
+            'ppe_purchase'       => abs($f('ppe_purchase')),
+            'other_inv_paid'     => abs($f('other_inv_paid')),
+            'depreciation'       => $f('depreciation'),
+            'other_fin_receipts' => $f('other_fin_receipts'),
+        ];
+
+        // Withdrawal rows travel with the same request so the totals can
+        // never be saved out of step with the rows.
+        if (isset($_POST['wd_rows'])) {
+            $rows = json_decode($_POST['wd_rows'], true) ?: [];
+            $pdo->prepare("DELETE FROM h_cashflow_withdrawal_rows WHERE store_name='H' AND cf_year=? AND cf_month=?")->execute([$fYear, $fMonth]);
+            $ins = $pdo->prepare("INSERT INTO h_cashflow_withdrawal_rows (store_name,cf_year,cf_month,item_name,amount,sort_order) VALUES ('H',?,?,?,?,?)");
+            foreach ($rows as $i => $r) {
+                $ins->execute([$fYear, $fMonth, $r['name'] ?? null, abs((float)($r['amount'] ?? 0)), $i]);
+            }
+        }
 
         // Cash at Beginning of Month — always re-pulled live from the
         // Bank Statement's Opening Balance for this month; falls back
         // to whatever was last saved if no Bank Statement entry exists.
         $cashBegRef = pullBankStatementOpeningBalance($pdo, 'H', $firstDay);
-        $cashBeg    = $cashBegRef !== null ? $cashBegRef : (float)($_POST['cash_beg'] ?? 0);
+        $cashBeg    = $cashBegRef !== null ? $cashBegRef : $f('cash_beg');
 
-        $withdrawalRows  = getWithdrawalRows($pdo, $fYear, $fMonth);
-        $withdrawalTotal = array_sum(array_column($withdrawalRows, 'amount'));
+        $withdrawalTotal = array_sum(array_map(fn($r) => abs((float)$r['amount']), getWithdrawalRows($pdo, $fYear, $fMonth)));
+        $closingRef = pullBankStatementClosingBalance($pdo, 'H', $lastDay, $firstDay)['value'];
+        $c = cfCompute($cashBeg, $v, $withdrawalTotal, $closingRef);
 
-        $netCfOperations = $sales - $invPurc - $expenses;
-        $netCfFinancing  = $depreciation + $withdrawalTotal;
-        $netIncreaseCash = $netCfOperations + $netCfFinancing;
-        $cashEnd         = $cashBeg + $netIncreaseCash;
-
-        $existing = $pdo->prepare("SELECT id FROM h_cashflow WHERE store_name='H' AND cf_year=? AND cf_month=? LIMIT 1");
-        $existing->execute([$fYear,$fMonth]);
-        $existingId = $existing->fetchColumn();
-
-        $params = [
-            $lastDay, $cashBeg, $pullOutRoi, $sales, $invPurc, $expenses,
-            $depreciation, $withdrawalTotal, $netCfOperations, $netCfFinancing,
-            $netIncreaseCash, $cashEnd, $user['name'],
+        $data = $v + [
+            'cf_date'           => $lastDay,
+            'cash_beg'          => $cashBeg,
+            'withdrawals'       => $withdrawalTotal,
+            'net_cf_operations' => $c['ops'],
+            'net_cf_investing'  => $c['inv'],
+            'net_cf_financing'  => $c['fin'],
+            'net_increase_cash' => $c['net'],
+            'cash_end'          => $c['end'],
+            'short_over'        => $c['short_over'] ?? 0,
+            'saved_by'          => $user['name'],
         ];
 
+        $existing = $pdo->prepare("SELECT id FROM h_cashflow WHERE store_name='H' AND cf_year=? AND cf_month=? LIMIT 1");
+        $existing->execute([$fYear, $fMonth]);
+        $existingId = $existing->fetchColumn();
+
         if ($existingId) {
-            $pdo->prepare("UPDATE h_cashflow SET cf_date=?, cash_beg=?, pull_out_roi=?, sales=?, inv_purchases=?, expenses=?,
-                depreciation=?, withdrawals=?, net_cf_operations=?, net_cf_financing=?, net_increase_cash=?, cash_end=?, saved_by=?
-                WHERE id=?")
-                ->execute(array_merge($params, [$existingId]));
+            $set = implode(',', array_map(fn($k) => "`$k`=?", array_keys($data)));
+            $pdo->prepare("UPDATE h_cashflow SET $set WHERE id=?")->execute(array_merge(array_values($data), [$existingId]));
         } else {
-            $pdo->prepare("INSERT INTO h_cashflow (cf_date,cash_beg,pull_out_roi,sales,inv_purchases,expenses,
-                depreciation,withdrawals,net_cf_operations,net_cf_financing,net_increase_cash,cash_end,saved_by,cf_year,cf_month,store_name)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'H')")
-                ->execute(array_merge($params, [$fYear, $fMonth]));
+            $data += ['cf_year' => $fYear, 'cf_month' => $fMonth, 'store_name' => 'H'];
+            $cols = implode(',', array_map(fn($k) => "`$k`", array_keys($data)));
+            $qs   = implode(',', array_fill(0, count($data), '?'));
+            $pdo->prepare("INSERT INTO h_cashflow ($cols) VALUES ($qs)")->execute(array_values($data));
         }
-        echo json_encode(['ok'=>true,'net_increase_cash'=>$netIncreaseCash,'cash_end'=>$cashEnd]);
+        echo json_encode(['ok' => true, 'net_increase_cash' => $c['net'], 'cash_end' => $c['end'], 'saved_at' => date('g:i:s A')]);
     } catch (Throwable $e) {
-        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+        echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
     }
     exit;
 }
 
-// ── CSV Export ────────────────────────────────────────────
+// ── CSV Export (same order as the Excel CASHFLOW sheet) ───
 if (isset($_GET['export_csv'])) {
     $s = $pdo->prepare("SELECT * FROM h_cashflow WHERE store_name='H' AND cf_year=? AND cf_month=? LIMIT 1");
     $s->execute([$fYear,$fMonth]);
     $row = $s->fetch() ?: null;
-    $cv  = fn($k) => $row ? number_format((float)($row[$k] ?? 0),2,'.','') : '0.00';
-    $cvAbs = fn($k) => $row ? number_format(abs((float)($row[$k] ?? 0)),2,'.','') : '0.00';
+    $cv    = fn($k) => $row ? number_format((float)($row[$k] ?? 0),2,'.','') : '0.00';
+    $cvNeg = fn($k) => $row ? '('.number_format(abs((float)($row[$k] ?? 0)),2,'.','').')' : '(0.00)';
     $closingRef = pullBankStatementClosingBalance($pdo, 'H', $lastDay, $firstDay)['value'];
     $withdrawalRows = getWithdrawalRows($pdo, $fYear, $fMonth);
+    $cashEndCsv = $row ? (float)$row['cash_end'] : 0;
 
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="h_cashflow_'.date('Y_m',mktime(0,0,0,$fMonth,1,$fYear)).'.csv"');
@@ -327,29 +380,42 @@ if (isset($_GET['export_csv'])) {
     fputcsv($out,['CASHFLOW STATEMENT']);
     fputcsv($out,[$BUSINESS_NAME]);
     fputcsv($out,['']);
-    fputcsv($out,['','For the month Ending',$displayDate]);
-    fputcsv($out,['','Cash at Beginning of Month',$cv('cash_beg')]);
+    fputcsv($out,['For the month Ending','',$displayDate]);
+    fputcsv($out,['Cash at Beginning of Month','',$cv('cash_beg')]);
     fputcsv($out,['PULL OUT ROI','',$cv('pull_out_roi')]);
     fputcsv($out,['']);
     fputcsv($out,['Operations']);
-    fputcsv($out,['','Customers Collections',$cv('sales')]);
+    fputcsv($out,['Customers Collections','',$cv('sales')]);
+    fputcsv($out,['Other Operation Sales','',$cv('other_op_sales')]);
     fputcsv($out,['Cash paid for']);
-    fputcsv($out,['','Inventory Purchases (Actual Expenses)','('.$cvAbs('inv_purchases').')']);
-    fputcsv($out,['','General operating and administrative expenses','('.$cvAbs('expenses').')']);
+    fputcsv($out,['','Inventory Purchases (Actual Expenses)',$cvNeg('inv_purchases')]);
+    fputcsv($out,['','General operating and administrative expenses',$cvNeg('expenses')]);
     fputcsv($out,['Net Cash Flow from Operations(PROFIT)','',$cv('net_cf_operations')]);
     fputcsv($out,['']);
+    fputcsv($out,['Investing Activities']);
+    fputcsv($out,['Cash receipts from']);
+    fputcsv($out,['','Sales of investing property & equipment',$cv('inv_sales_ppe')]);
+    fputcsv($out,['','Fees Income',$cv('fees_income')]);
+    fputcsv($out,['Cash paid for']);
+    fputcsv($out,['','Purchase of property & equipment',$cvNeg('ppe_purchase')]);
+    fputcsv($out,['','Other investing payments',$cvNeg('other_inv_paid')]);
+    fputcsv($out,['Net Cash Flow from Investing Activities','',$cv('net_cf_investing')]);
+    fputcsv($out,['']);
+    fputcsv($out,['Financing Activities']);
+    fputcsv($out,['Cash receipts from']);
     fputcsv($out,['','Add Back Depreciation',$cv('depreciation')]);
-    fputcsv($out,['Cash paid for (Management Withdrawals)']);
+    fputcsv($out,['','Other financing receipts',$cv('other_fin_receipts')]);
+    fputcsv($out,['Cash paid for']);
     foreach ($withdrawalRows as $wr) {
-        fputcsv($out, ['', $wr['item_name'], '('.number_format((float)$wr['amount'],2,'.','').')']);
+        fputcsv($out, ['', $wr['item_name'], '('.number_format(abs((float)$wr['amount']),2,'.','').')']);
     }
-    fputcsv($out,['','TOTAL Management Withdrawals','('.$cv('withdrawals').')']);
     fputcsv($out,['Net Cash Flow from Financing Activities','',$cv('net_cf_financing')]);
     fputcsv($out,['']);
     fputcsv($out,['Net Increase in Cash','',$cv('net_increase_cash')]);
     fputcsv($out,['']);
     fputcsv($out,['Cash at End of Month','',$cv('cash_end')]);
     fputcsv($out,['Closing Balance (Bank Statement)','', $closingRef !== null ? number_format($closingRef,2,'.','') : 'n/a']);
+    fputcsv($out,['(Short) Over','', $closingRef !== null ? number_format($closingRef - $cashEndCsv,2,'.','') : 'n/a']);
     fclose($out);
     exit;
 }
@@ -364,32 +430,40 @@ $saved = $s->fetch() ?: null;
 // saved value if no Bank Statement entry exists for this period yet).
 $cashBegRef = pullBankStatementOpeningBalance($pdo, 'H', $firstDay);
 $cashBeg    = $cashBegRef !== null ? $cashBegRef : (float)($saved['cash_beg'] ?? 0);
-$pullOutRoi = (float)($saved['pull_out_roi'] ?? 0);
+$sv = fn($k) => (float)($saved[$k] ?? 0);
 
 // Manual fields: use the saved value if this month was saved before;
 // otherwise pre-fill with a live suggestion so the field isn't empty.
-$sales        = $saved ? (float)$saved['sales']        : suggestCollections($pdo, $fYear, $fMonth);
-$invPurc      = abs($saved ? (float)$saved['inv_purchases'] : suggestInventoryPurchases($pdo, $fYear, $fMonth));
-$expenses     = abs($saved ? (float)$saved['expenses']      : suggestAdminExpenses($pdo, $fYear, $fMonth));
+$pullOutRoi   = $sv('pull_out_roi');
+$sales        = $saved ? $sv('sales')                : suggestCollections($pdo, $fYear, $fMonth);
+$otherOpSales = $sv('other_op_sales');
+$invPurc      = abs($saved ? $sv('inv_purchases')    : suggestInventoryPurchases($pdo, $fYear, $fMonth));
+$expenses     = abs($saved ? $sv('expenses')         : suggestAdminExpenses($pdo, $fYear, $fMonth));
+$invSalesPpe  = $sv('inv_sales_ppe');
+$feesIncome   = $sv('fees_income');
+$ppePurchase  = abs($sv('ppe_purchase'));
+$otherInvPaid = abs($sv('other_inv_paid'));
 [$depSuggest, $depDebug] = pullExpenseColumnTotal($pdo, $fYear, $fMonth, 'depreciation');
-$depreciation = $saved ? (float)$saved['depreciation']  : $depSuggest;
+$depreciation = $saved ? $sv('depreciation') : $depSuggest;
+$otherFinRcpt = $sv('other_fin_receipts');
 
 $withdrawalRows  = getWithdrawalRows($pdo, $fYear, $fMonth);
-$withdrawalTotal = array_sum(array_column($withdrawalRows, 'amount'));
+$withdrawalTotal = array_sum(array_map(fn($r) => abs((float)$r['amount']), $withdrawalRows));
 if (empty($withdrawalRows)) $withdrawalRows = [['item_name' => '', 'amount' => 0]];
 
-$netCfOperations = $sales - $invPurc - $expenses;
-$netCfFinancing  = $depreciation + $withdrawalTotal;
-$netIncreaseCash = $netCfOperations + $netCfFinancing;
-$cashEnd         = $cashBeg + $netIncreaseCash;
-
 // Closing Balance cross-check — pulled live from the Bank Statement
-// page for this month, purely for reconciliation display. Falls back
-// to the latest Bank Statement entry saved anywhere within the month
-// if there's no row dated exactly on the last day.
-$closingBalanceLookup = pullBankStatementClosingBalance($pdo, 'H', $lastDay, $firstDay);
+// page for this month. Falls back to the latest Bank Statement entry
+// saved anywhere within the month if none is dated on the last day.
+$closingBalanceLookup  = pullBankStatementClosingBalance($pdo, 'H', $lastDay, $firstDay);
 $closingBalanceRef     = $closingBalanceLookup['value'];
 $closingBalanceRefDate = $closingBalanceLookup['date'];
+
+$calc = cfCompute($cashBeg, [
+    'pull_out_roi' => $pullOutRoi, 'sales' => $sales, 'other_op_sales' => $otherOpSales,
+    'inv_purchases' => $invPurc, 'expenses' => $expenses, 'inv_sales_ppe' => $invSalesPpe,
+    'fees_income' => $feesIncome, 'ppe_purchase' => $ppePurchase, 'other_inv_paid' => $otherInvPaid,
+    'depreciation' => $depreciation, 'other_fin_receipts' => $otherFinRcpt,
+], $withdrawalTotal, $closingBalanceRef);
 
 $fmt = fn($n) => number_format((float)$n, 2);
 
@@ -397,176 +471,215 @@ $pageTitle  = 'Cashflow';
 $activePage = 'h_cashflow';
 include '../layout.php';
 ?>
-
+<?php
+// Inline SVG icons
+$ico = [
+  'save'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>',
+  'down'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+  'cal'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+  'plus'  => '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  'x'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  'link'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v5"/></svg>',
+];
+// One statement line: label on the left, amount input on the right.
+function cfLine(string $id, string $label, float $val, array $o = []): void {
+    $cls = 'cf-input' . (!empty($o['deduct']) ? ' deduction' : '') . (!empty($o['readonly']) ? ' ref-field' : '');
+    $shown = (!empty($o['readonly']) || abs($val) > 0.004) ? number_format($val, 2, '.', '') : '';
+    echo '<div class="cf-row' . (!empty($o['indent']) ? ' indent' : '') . '">';
+    echo '<label class="cf-label' . (!empty($o['bold']) ? ' bold' : '') . '" for="' . $id . '">' . $label . ($o['badge'] ?? '') . '</label>';
+    echo '<div class="cf-amt">' . (!empty($o['deduct']) ? '<span class="cf-sign">−</span>' : '') .
+         '<input type="number" step="0.01" class="' . $cls . '" id="' . $id . '" value="' . $shown . '" placeholder="0.00"' .
+         (!empty($o['readonly']) ? ' readonly tabindex="-1"' : '') . '></div></div>';
+}
+function cfTotal(string $id, string $label, float $val, string $fmtd): void {
+    echo '<div class="cf-total"><div class="cf-total-label">' . $label . '</div><div class="cf-total-val ' . ($val < -0.004 ? 'neg' : '') . '" id="' . $id . '">' . $fmtd . '</div></div>';
+}
+$suggest = !$saved ? '<span class="auto-badge suggest">Suggested — edit as needed</span>' : '';
+?>
 <style>
-.cf-wrap { max-width: 680px; margin: 0 auto; }
+/* ═══ H Cashflow — redesigned (scoped to .cf-*) ═══ */
+.cf-page { --navy:#1e3060; --navy2:#0f2045; --ops:#2f4fd8; --inv:#0e8a8a; --fin:#7c3aed; --neg:#c0392b; --pos:#0f7b5c; }
 
-.cf-header-card {
-  background: linear-gradient(135deg, #1e3060 0%, #0f2045 100%);
-  border-radius: var(--radius); padding: 20px 26px 16px;
-  margin-bottom: 18px; display: flex; align-items: flex-start;
-  justify-content: space-between; flex-wrap: wrap; gap: 12px;
-}
-.cf-header-card .eyebrow {
-  font-family: var(--font-m); font-size: .58rem; text-transform: uppercase;
-  letter-spacing: .14em; color: rgba(255,255,255,.45); margin-bottom: 4px;
-}
-.cf-header-card .title { font-size: 1.2rem; font-weight: 800; color: #fff; letter-spacing: -.02em; }
-.cf-header-card .subtitle { font-family: var(--font-m); font-size: .67rem; color: rgba(255,255,255,.5); margin-top: 4px; }
+.cf-header-card { position:relative; overflow:hidden; background:linear-gradient(135deg,var(--navy),var(--navy2)); border-radius:14px; padding:22px 28px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; box-shadow:0 6px 20px rgba(15,32,69,.18); }
+.cf-header-card::after { content:''; position:absolute; right:-60px; top:-80px; width:260px; height:260px; border-radius:50%; background:radial-gradient(circle,rgba(255,255,255,.10),transparent 70%); pointer-events:none; }
+.cf-header-card .eyebrow { font-family:var(--font-m); font-size:.6rem; text-transform:uppercase; letter-spacing:.16em; color:rgba(255,255,255,.5); margin-bottom:6px; }
+.cf-header-card .title { font-size:1.45rem; font-weight:800; color:#fff; letter-spacing:-.025em; line-height:1.1; }
+.cf-header-card .subtitle { font-family:var(--font-m); font-size:.68rem; color:rgba(255,255,255,.58); margin-top:8px; }
+.cf-chip { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.14); color:#fff; font-family:var(--font-m); font-size:.66rem; font-weight:600; position:relative; z-index:1; }
+.cf-chip svg { width:12px; height:12px; }
 
-.cf-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
+.cf-controls { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 16px; margin-bottom:20px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+.cf-controls form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.cf-select { padding:8px 12px; border:1px solid var(--border2); border-radius:8px; background:#fff; font-family:var(--font-m); font-size:.8rem; color:var(--text); outline:none; }
+.cf-select:focus { border-color:var(--pos); box-shadow:0 0 0 3px rgba(15,123,92,.12); }
+.cf-btn { display:inline-flex; align-items:center; gap:7px; padding:9px 16px; border-radius:8px; font-family:var(--font-m); font-size:.76rem; font-weight:700; cursor:pointer; text-decoration:none; border:1px solid var(--border2); background:#fff; color:var(--text); transition:all .15s; }
+.cf-btn svg { width:14px; height:14px; }
+.cf-btn:hover { background:var(--surf2); border-color:#aab1bb; }
 
-.cf-card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); box-shadow: 0 2px 12px rgba(0,0,0,.06);
-  overflow: hidden;
-}
+/* Auto-save indicator */
+.cf-autosave { display:inline-flex; align-items:center; gap:8px; font-family:var(--font-m); font-size:.72rem; font-weight:600; color:var(--subtext); padding:7px 12px; border-radius:999px; background:var(--surf2); border:1px solid var(--border); }
+.cf-autosave .dot { width:8px; height:8px; border-radius:50%; background:#9ca3af; }
+.cf-autosave.saved   { color:#047857; background:#ecfdf5; border-color:#a7f3d0; } .cf-autosave.saved .dot { background:#10b981; }
+.cf-autosave.saving  { color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe; } .cf-autosave.saving .dot { background:#3b82f6; animation:cfPulse 1s infinite; }
+.cf-autosave.dirty   { color:#92660a; background:#fffbeb; border-color:#fde68a; } .cf-autosave.dirty .dot { background:#f59e0b; }
+.cf-autosave.error   { color:#b91c1c; background:#fef2f2; border-color:#fecaca; } .cf-autosave.error .dot { background:#ef4444; }
+@keyframes cfPulse { 50% { opacity:.3; } }
 
-.cf-title-row { background: #1e3060; padding: 14px 28px; text-align: center; }
-.cf-title-row .cf-main-title {
-  font-size: 1rem; font-weight: 800; color: #fff;
-  letter-spacing: .04em; text-transform: uppercase; font-family: var(--font-m);
-}
-.cf-title-row .cf-business-name {
-  font-size: .74rem; font-weight: 600; color: rgba(255,255,255,.7);
-  margin-top: 3px; letter-spacing: .03em;
-}
+.cf-notice { display:flex; gap:10px; align-items:flex-start; background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; padding:11px 16px; border-radius:10px; margin-bottom:18px; font-size:.78rem; line-height:1.5; }
 
-.cf-row {
-  display: flex; align-items: center; padding: 0 28px;
-  border-bottom: 1px solid #f0f2f5; min-height: 46px; transition: background .1s;
-}
-.cf-row:hover { background: #fafbfc; }
-.cf-row.indent { padding-left: 52px; }
+/* Two columns: statement + sticky position panel */
+.cf-layout { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:20px; align-items:start; }
+.cf-aside { position:sticky; top:72px; display:flex; flex-direction:column; gap:18px; }
 
-.cf-label { flex: 1; font-size: .82rem; color: var(--text); font-weight: 500; }
-.cf-label.bold { font-weight: 700; }
+/* Statement card */
+.cf-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05); overflow:hidden; }
+.cf-title-row { background:linear-gradient(135deg,var(--navy),var(--navy2)); padding:16px 28px; text-align:center; }
+.cf-main-title { font-size:1rem; font-weight:800; color:#fff; letter-spacing:.05em; text-transform:uppercase; font-family:var(--font-m); }
+.cf-business-name { font-size:.74rem; font-weight:600; color:rgba(255,255,255,.7); margin-top:3px; letter-spacing:.04em; }
 
-.cf-input-wrap { display: flex; align-items: center; }
-.cf-input {
-  width: 150px; padding: 7px 12px; text-align: right;
-  font-family: var(--font-m); font-size: .82rem; color: var(--text);
-  background: #fff; border: 1px solid var(--border); border-radius: 7px;
-  outline: none; transition: border-color .15s, box-shadow .15s;
-}
-.cf-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,123,92,.08); }
-.cf-input.manual-field { background: #fffbeb; border-color: rgba(217,119,6,.25); }
-.cf-input.manual-field.deduction { background: #fdf0ef; border-color: rgba(192,57,43,.25); color: #c0392b; }
-.cf-input.ref-field {
-  background: #ecfeff; color: #0e7490; font-weight: 700;
-  cursor: default; border-color: rgba(14,116,144,.2);
-}
-.auto-badge {
-  font-family: var(--font-m); font-size: .58rem;
-  color: var(--accent); margin-left: 8px;
-  background: rgba(15,123,92,.08); padding: 2px 7px;
-  border-radius: 10px; border: 1px solid rgba(15,123,92,.15);
-  white-space: nowrap;
-}
-.auto-badge.ref { color: #0e7490; background: rgba(14,116,144,.08); border-color: rgba(14,116,144,.15); }
-.auto-badge.suggest { color: #92660a; background: rgba(217,119,6,.08); border-color: rgba(217,119,6,.2); }
+.cf-row { display:flex; align-items:center; gap:14px; padding:0 28px; border-bottom:1px solid var(--surf3); min-height:50px; transition:background .1s; }
+.cf-row:hover { background:#fafbfc; }
+.cf-row.indent { padding-left:52px; }
+.cf-label { flex:1; font-size:.84rem; color:var(--text); font-weight:500; line-height:1.35; padding:8px 0; cursor:pointer; }
+.cf-label.bold { font-weight:700; }
+.cf-amt { display:flex; align-items:center; gap:6px; }
+.cf-sign { font-family:var(--font-m); font-size:.9rem; font-weight:700; color:var(--neg); width:12px; text-align:center; }
+.cf-input { width:170px; padding:8px 12px; text-align:right; font-family:var(--font-m); font-size:.86rem; font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); background:#fff; border:1px solid var(--border2); border-radius:8px; outline:none; transition:border-color .15s, box-shadow .15s; }
+.cf-input::placeholder { color:#b3b9c3; font-weight:400; }
+.cf-input:focus { border-color:var(--c, var(--pos)); box-shadow:0 0 0 3px color-mix(in srgb,var(--c, var(--pos)) 16%,transparent); }
+.cf-input.deduction { color:var(--neg); }
+.cf-input.ref-field { background:#ecfeff; color:#0e7490; font-weight:700; cursor:default; border-color:rgba(14,116,144,.2); }
+.cf-static { display:inline-block; min-width:170px; text-align:right; padding:8px 12px; font-family:var(--font-m); font-weight:700; font-size:.86rem; color:var(--subtext2); }
+input[type=number] { appearance:textfield; -moz-appearance:textfield; }
+input[type=number]::-webkit-outer-spin-button, input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
 
-.cf-section-header {
-  background: #1e40cf; color: #fff; padding: 9px 28px;
-  font-family: var(--font-m); font-size: .74rem; font-weight: 800;
-  text-transform: uppercase; letter-spacing: .08em;
+.auto-badge { display:inline-flex; align-items:center; gap:4px; font-family:var(--font-m); font-size:.58rem; font-weight:600; margin-left:8px; padding:2px 8px; border-radius:999px; white-space:nowrap; vertical-align:middle; }
+.auto-badge svg { width:9px; height:9px; }
+.auto-badge.ref { color:#0e7490; background:rgba(14,116,144,.08); border:1px solid rgba(14,116,144,.15); }
+.auto-badge.suggest { color:#92660a; background:rgba(217,119,6,.08); border:1px solid rgba(217,119,6,.2); }
+
+/* Section bands (Operations / Investing / Financing) */
+.cf-sec { --c:var(--ops); }
+.cf-sec.inv { --c:var(--inv); } .cf-sec.fin { --c:var(--fin); }
+.cf-section-header { display:flex; align-items:center; gap:10px; background:var(--c); color:#fff; padding:10px 28px; font-family:var(--font-m); font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.1em; }
+.cf-section-label { padding:12px 28px 4px 28px; font-family:var(--font-m); font-size:.62rem; font-weight:700; text-transform:uppercase; letter-spacing:.12em; color:var(--subtext); background:linear-gradient(#fff,#fff); }
+.cf-section-label.paid::before, .cf-section-label.rcpt::before { display:inline-block; margin-right:6px; font-weight:800; }
+.cf-section-label.rcpt::before { content:'+'; color:var(--pos); }
+.cf-section-label.paid::before { content:'−'; color:var(--neg); }
+
+.cf-total { display:flex; align-items:center; padding:13px 28px; border-top:2px solid color-mix(in srgb,var(--c, var(--navy)) 45%,#fff); background:color-mix(in srgb,var(--c, var(--navy)) 7%,#fff); }
+.cf-total-label { flex:1; font-size:.86rem; font-weight:800; font-style:italic; color:var(--navy); }
+.cf-total-val { font-family:var(--font-m); font-size:1.05rem; font-weight:800; min-width:170px; text-align:right; padding-right:18px; font-variant-numeric:tabular-nums; color:var(--text); }
+.cf-total-val.neg, .cf-sum-val.neg { color:var(--neg); }
+
+/* Withdrawals list */
+.cf-wd-wrap { padding:6px 28px 16px 52px; }
+.cf-wd-table { width:100%; border-collapse:collapse; table-layout:fixed; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+.cf-wd-table th { padding:8px 12px; font-family:var(--font-m); font-size:.6rem; font-weight:700; text-transform:uppercase; letter-spacing:.1em; text-align:left; color:var(--subtext); background:var(--surf2); border-bottom:1px solid var(--border); }
+.cf-wd-table th.c-amt, .cf-wd-table td.c-amt { width:190px; }
+.cf-wd-table th.c-act, .cf-wd-table td.c-act { width:48px; text-align:center; }
+.cf-wd-table td { padding:4px 8px; border-bottom:1px solid var(--surf3); vertical-align:middle; }
+.cf-wd-inp { width:100%; border:1px solid transparent; background:transparent; border-radius:7px; font-family:var(--font-h); font-size:.84rem; color:var(--text); outline:none; padding:8px 8px; transition:all .12s; }
+.cf-wd-inp.num { text-align:right; font-family:var(--font-m); font-weight:600; color:var(--neg); font-variant-numeric:tabular-nums; }
+.cf-wd-inp::placeholder { color:#b3b9c3; font-weight:400; }
+.cf-wd-table tbody tr:hover .cf-wd-inp { background:#f6f7f9; }
+.cf-wd-inp:focus, .cf-wd-table tbody tr:hover .cf-wd-inp:focus { background:#fff; border-color:var(--fin); box-shadow:0 0 0 3px rgba(124,58,237,.14); }
+.cf-wd-table tfoot td { padding:10px 12px; background:color-mix(in srgb,var(--fin) 7%,#fff); font-family:var(--font-m); font-weight:800; font-size:.86rem; color:var(--navy); border:none; }
+.cf-wd-table tfoot td.total-label { text-align:right; font-size:.66rem; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); }
+.cf-wd-table tfoot td.total-val { text-align:right; padding-right:16px; color:var(--neg); }
+.btn-add-row { display:inline-flex; align-items:center; gap:6px; margin-top:10px; padding:7px 13px; background:#fff; color:var(--fin); border:1px dashed color-mix(in srgb,var(--fin) 55%,#fff); border-radius:8px; font-family:var(--font-m); font-size:.7rem; font-weight:700; cursor:pointer; transition:all .15s; }
+.btn-add-row:hover { background:color-mix(in srgb,var(--fin) 8%,#fff); border-style:solid; }
+.btn-del-row { display:inline-grid; place-items:center; width:28px; height:28px; border-radius:7px; background:transparent; border:none; color:#b3b9c3; cursor:pointer; transition:all .12s; }
+.btn-del-row svg { width:14px; height:14px; }
+.btn-del-row:hover { background:#fee2e2; color:#b91c1c; }
+
+/* Result block (bottom of the statement, as in the Excel) */
+.cf-sum-row { display:flex; align-items:center; padding:12px 28px; border-bottom:1px solid var(--surf3); gap:12px; }
+.cf-sum-row.highlight { background:#dbeafe; border-top:2px solid #93c5fd; }
+.cf-sum-label { flex:1; font-size:.85rem; font-weight:700; color:var(--text); }
+.cf-sum-val { font-family:var(--font-m); font-size:.98rem; font-weight:800; min-width:170px; text-align:right; padding-right:18px; font-variant-numeric:tabular-nums; }
+
+/* Sticky position panel */
+.cf-pos { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06); overflow:hidden; }
+.cf-pos-title { padding:13px 20px; font-family:var(--font-m); font-size:.66rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); border-bottom:1px solid var(--border); background:var(--surf2); }
+.cf-hero { margin:14px; padding:16px 18px; border-radius:12px; color:#fff; background:linear-gradient(135deg,var(--navy),var(--navy2)); box-shadow:0 6px 16px rgba(15,32,69,.22); }
+.cf-hero .l { font-family:var(--font-m); font-size:.6rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.6); }
+.cf-hero .v { font-family:var(--font-m); font-size:1.7rem; font-weight:800; letter-spacing:-.02em; margin-top:4px; font-variant-numeric:tabular-nums; }
+.cf-formula { padding:2px 20px 8px; }
+.cf-f-row { display:flex; justify-content:space-between; align-items:center; padding:7px 0; font-size:.8rem; color:var(--subtext2); border-bottom:1px dashed var(--surf3); }
+.cf-f-row:last-child { border-bottom:none; }
+.cf-f-row .lbl { display:flex; align-items:center; gap:9px; }
+.cf-f-row .dot { width:9px; height:9px; border-radius:3px; }
+.cf-f-row .val { font-family:var(--font-m); font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
+.cf-f-row .val.neg { color:var(--neg); }
+.cf-recon { margin:6px 14px 14px; padding:14px 16px; border-radius:12px; background:#f1f5f9; border:1px solid var(--border); transition:all .2s; }
+.cf-recon .r { display:flex; justify-content:space-between; align-items:baseline; font-size:.78rem; color:var(--subtext2); padding:3px 0; }
+.cf-recon .r b { font-family:var(--font-m); color:var(--text); font-variant-numeric:tabular-nums; }
+.cf-recon .so { margin-top:8px; padding-top:10px; border-top:1px solid rgba(0,0,0,.08); display:flex; justify-content:space-between; align-items:center; }
+.cf-recon .so .l { font-family:var(--font-m); font-size:.62rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); }
+.cf-recon .so .v { font-family:var(--font-m); font-size:1.2rem; font-weight:800; font-variant-numeric:tabular-nums; }
+.cf-badge { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-family:var(--font-m); font-size:.6rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase; background:#e5e7eb; color:#4b5563; vertical-align:middle; }
+.cf-recon.ok    { background:#ecfdf5; border-color:#a7f3d0; } .cf-recon.ok .v { color:#047857; } .cf-recon.ok .cf-badge { background:#a7f3d0; color:#065f46; }
+.cf-recon.short { background:#fff1f2; border-color:#fecdd3; } .cf-recon.short .v { color:#be123c; } .cf-recon.short .cf-badge { background:#fecdd3; color:#9f1239; }
+.cf-recon.over  { background:#fffbeb; border-color:#fde68a; } .cf-recon.over .v { color:#b45309; } .cf-recon.over .cf-badge { background:#fde68a; color:#92400e; }
+
+.toast { position:fixed; top:68px; right:22px; z-index:9999; max-width:320px; animation:fadeSlideDown .3s ease; }
+
+@media (max-width:1100px) { .cf-layout { grid-template-columns:1fr; } .cf-aside { position:static; } }
+@media (max-width:640px) {
+  .cf-header-card { padding:18px; }
+  .cf-row, .cf-row.indent { padding:8px 16px; flex-wrap:wrap; }
+  .cf-input { width:140px; } .cf-static { min-width:0; }
+  .cf-section-header, .cf-section-label, .cf-total, .cf-sum-row { padding-left:16px; padding-right:16px; }
+  .cf-wd-wrap { padding:6px 12px 14px; }
+  .cf-wd-table th.c-amt, .cf-wd-table td.c-amt { width:120px; }
+  .cf-total-val, .cf-sum-val { min-width:0; }
 }
-.cf-section-label {
-  padding: 10px 28px 4px 52px;
-  font-style: italic; font-size: .8rem; color: var(--text);
-}
-
-.cf-total {
-  display: flex; align-items: center; padding: 12px 28px;
-  border-top: 2px solid var(--border2); border-bottom: 1px solid var(--border);
-  background: #f0f2f5;
-}
-.cf-total-label { flex: 1; font-size: .85rem; font-weight: 700; font-style: italic; color: var(--text); }
-.cf-total-val { font-family: var(--font-m); font-size: 1rem; font-weight: 800; min-width: 150px; text-align: right; }
-.cf-total-val.red { color: #c0392b; }
-
-.cf-summary-block { background: #eef3fb; }
-.cf-summary-row { display: flex; align-items: center; padding: 10px 28px; border-bottom: 1px solid #dce5f2; }
-.cf-summary-row:last-child { border-bottom: none; }
-.cf-summary-row.highlight { background: #cfe8f7; }
-.cf-summary-label { flex: 1; font-size: .82rem; font-weight: 700; color: var(--text); }
-.cf-summary-val { font-family: var(--font-m); font-size: .9rem; font-weight: 800; min-width: 150px; text-align: right; color: var(--text); }
-
-.cf-endblock { background: #fff; }
-.cf-endblock .cf-summary-row { border-bottom: 1px solid #f0f2f5; }
-
-.cf-save-status { font-family: var(--font-m); font-size: .72rem; color: var(--subtext); }
-.toast { position: fixed; top: 68px; right: 22px; z-index: 9999; max-width: 320px; animation: fadeSlideDown .3s ease; }
-
-.cf-debug-box {
-  max-width: 680px; margin: 0 auto 16px; padding: 10px 16px;
-  border-radius: 8px; font-family: var(--font-m); font-size: .68rem;
-  line-height: 1.6;
-}
-.cf-debug-box.ok    { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
-.cf-debug-box.error { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
-
-/* ── Management Withdrawals — add/remove row list ── */
-.cf-wd-wrap { padding: 8px 28px 14px 52px; }
-.cf-wd-table { width: 100%; border-collapse: collapse; }
-.cf-wd-table th {
-  background: #5a5a5a; color: #fff; padding: 6px 8px;
-  font-family: var(--font-m); font-size: .6rem; text-transform: uppercase;
-  letter-spacing: .06em; text-align: left; border: 1px solid #444;
-}
-.cf-wd-table th:last-child, .cf-wd-table td:last-child { text-align: center; width: 36px; }
-.cf-wd-table td { padding: 4px 6px; border: 1px solid #e5e7eb; font-size: .78rem; vertical-align: middle; }
-.cf-wd-inp { width: 100%; border: 1px solid #e0e0e0; background: #fafafa; border-radius: 4px; font-family: var(--font-m); font-size: .76rem; outline: none; padding: 5px 7px; }
-.cf-wd-inp.num { text-align: right; }
-.cf-wd-inp:focus { background: #fffbeb; border-color: #f5c542; box-shadow: 0 0 0 2px rgba(245,197,66,.15); }
-.cf-wd-table tfoot td { background: #e8a4a4; color: #7a1f1f; font-family: var(--font-m); font-weight: 800; font-size: .8rem; padding: 7px 8px; border: 1px solid #d38a8a; }
-.cf-wd-table tfoot td.total-label { text-align: right; }
-.btn-add-row { margin: 8px 0 0; padding: 4px 12px; background: #1a4d1a; color: #fff; border: none; border-radius: 5px; font-size: .7rem; font-weight: 700; cursor: pointer; }
-.btn-add-row:hover { background: #155231; }
-.btn-del-row { background: #fee2e2; border: none; color: #991b1b; border-radius: 4px; padding: 2px 6px; font-size: .65rem; cursor: pointer; }
 </style>
 
-<!-- Page Header -->
+<div class="cf-page">
+
+<!-- Header -->
 <div class="cf-header-card">
-  <div>
+  <div style="position:relative;z-index:1">
     <div class="eyebrow">H Branch · Finance</div>
     <div class="title">Cashflow Statement</div>
-    <div class="subtitle">Format follows the standard branch cashflow worksheet</div>
+    <div class="subtitle">Follows the branch cashflow worksheet · totals calculate automatically · changes save by themselves</div>
   </div>
-  <span style="background:rgba(255,255,255,.1);color:#fff;padding:5px 14px;border-radius:20px;
-               font-family:var(--font-m);font-size:.65rem;font-weight:600;align-self:flex-start">
-    📌 H
-  </span>
+  <span class="cf-chip"><?= $ico['cal'] ?> <?= $months[$fMonth-1] ?> <?= $fYear ?></span>
 </div>
 
 <!-- Controls -->
 <div class="cf-controls">
-  <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <select name="month" class="form-control" style="max-width:140px" onchange="this.form.submit()">
+  <form method="GET" id="periodForm">
+    <select name="month" class="cf-select" onchange="switchPeriod()">
       <?php for($m=1;$m<=12;$m++): ?>
       <option value="<?=$m?>" <?=$fMonth==$m?'selected':''?>><?= $months[$m-1] ?></option>
       <?php endfor; ?>
     </select>
-    <select name="year" class="form-control" style="max-width:100px" onchange="this.form.submit()">
+    <select name="year" class="cf-select" onchange="switchPeriod()">
       <?php for($y=date('Y')-5;$y<=date('Y')+10;$y++): ?>
       <option value="<?=$y?>" <?=$fYear==$y?'selected':''?>><?=$y?></option>
       <?php endfor; ?>
     </select>
-    <button type="button" class="btn btn-primary" onclick="saveCashflow()">💾 Save</button>
-    <a href="h_cashflow.php?export_csv=1&month=<?=$fMonth?>&year=<?=$fYear?>" class="btn btn-ghost">⬇ Download CSV</a>
-    <span id="saveStatus" class="cf-save-status"></span>
+    <button type="button" class="cf-btn" onclick="saveNow()"><?= $ico['save'] ?> Save now</button>
+    <a href="h_cashflow.php?export_csv=1&month=<?=$fMonth?>&year=<?=$fYear?>" class="cf-btn"><?= $ico['down'] ?> Download CSV</a>
   </form>
+  <span id="saveStatus" class="cf-autosave <?= $saved ? 'saved' : '' ?>"><span class="dot"></span><span id="saveStatusText"><?= $saved ? 'All changes saved' : 'Auto-save on' ?></span></span>
 </div>
 
 <?php if (!$saved): ?>
-<div class="cf-debug-box ok">
-  ✓ New month — Customers Collections, Inventory Purchases, General Admin Expenses and Add Back Depreciation were pre-filled with live suggestions from Summary Report / Expenses. Edit any of them and hit Save.
+<div class="cf-notice">
+  <span>✓</span>
+  <span>New month — Customers Collections, Inventory Purchases, General Admin Expenses and Add Back Depreciation are pre-filled with live suggestions from Summary Report / Expenses. Edit anything and it saves automatically.</span>
 </div>
 <?php endif; ?>
 
-<!-- Statement -->
-<div class="cf-wrap">
-<div class="cf-card">
+<div class="cf-layout">
+
+<!-- ═════ Statement (same order as the Excel CASHFLOW sheet) ═════ -->
+<div class="cf-main">
+<div class="cf-card" id="cfCard">
 
   <div class="cf-title-row">
     <div class="cf-main-title">Cashflow Statement</div>
@@ -574,224 +687,259 @@ include '../layout.php';
   </div>
 
   <div class="cf-row">
-    <div class="cf-label">For the month Ending</div>
-    <div class="cf-input-wrap">
-      <span class="cf-input" style="background:#f8f9fb;color:var(--subtext2);font-weight:700;text-align:right;border-color:transparent"><?= $displayDate ?></span>
-    </div>
+    <div class="cf-label" style="cursor:default">For the month Ending</div>
+    <div class="cf-amt"><span class="cf-static"><?= $displayDate ?></span></div>
   </div>
 
-  <div class="cf-row">
-    <div class="cf-label">
-      Cash at Beginning of Month
-      <span class="auto-badge ref">↳ Auto from Bank Statement (Opening Balance, <?= date('M j, Y', strtotime($firstDay)) ?>)</span>
-    </div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input ref-field" id="cash_beg" value="<?= number_format((float)$cashBeg, 2, '.', '') ?>" readonly tabindex="-1">
-    </div>
+  <?php cfLine('cash_beg', 'Cash at Beginning of Month', (float)$cashBeg, ['readonly'=>1,
+      'badge'=>'<span class="auto-badge ref">'.$ico['link'].' Bank Statement opening, '.date('M j, Y', strtotime($firstDay)).'</span>']); ?>
+  <?php cfLine('pull_out_roi', 'Pull Out ROI', $pullOutRoi, ['deduct'=>1]); ?>
+
+  <!-- OPERATIONS -->
+  <div class="cf-sec ops">
+    <div class="cf-section-header">Operations</div>
+    <div class="cf-section-label rcpt">Cash receipts</div>
+    <?php cfLine('sales', 'Customers Collections', $sales, ['bold'=>1, 'badge'=>$suggest]); ?>
+    <?php cfLine('other_op_sales', 'Other Operation Sales', $otherOpSales, ['bold'=>1]); ?>
+    <div class="cf-section-label paid">Cash paid for</div>
+    <?php cfLine('inv_purchases', 'Inventory Purchases (Actual Expenses)', $invPurc, ['deduct'=>1,'indent'=>1,'badge'=>$suggest]); ?>
+    <?php cfLine('expenses', 'General operating and administrative expenses', $expenses, ['deduct'=>1,'indent'=>1,'badge'=>$suggest]); ?>
+    <?php cfTotal('tot_net_cf_operations', 'Net Cash Flow from Operations (PROFIT)', $calc['ops'], $fmt($calc['ops'])); ?>
   </div>
 
-  <div class="cf-row">
-    <div class="cf-label">Pull Out ROI</div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input manual-field" id="pull_out_roi" value="<?= number_format((float)$pullOutRoi, 2, '.', '') ?>" oninput="recalc()" placeholder="0.00">
-    </div>
+  <!-- INVESTING -->
+  <div class="cf-sec inv">
+    <div class="cf-section-header">Investing Activities</div>
+    <div class="cf-section-label rcpt">Cash receipts from</div>
+    <?php cfLine('inv_sales_ppe', 'Sales of investing property &amp; equipment', $invSalesPpe, ['indent'=>1]); ?>
+    <?php cfLine('fees_income', 'Fees Income', $feesIncome, ['indent'=>1]); ?>
+    <div class="cf-section-label paid">Cash paid for</div>
+    <?php cfLine('ppe_purchase', 'Purchase of property &amp; equipment', $ppePurchase, ['deduct'=>1,'indent'=>1]); ?>
+    <?php cfLine('other_inv_paid', 'Other investing payments', $otherInvPaid, ['deduct'=>1,'indent'=>1]); ?>
+    <?php cfTotal('tot_net_cf_investing', 'Net Cash Flow from Investing Activities', $calc['inv'], $fmt($calc['inv'])); ?>
   </div>
 
-  <div class="cf-section-header">Operations</div>
-
-  <div class="cf-row" style="border-top:0">
-    <div class="cf-label bold">
-      Customers Collections
-      <?php if (!$saved): ?><span class="auto-badge suggest">↳ Suggested from Summary Report — edit as needed</span><?php endif; ?>
+  <!-- FINANCING -->
+  <div class="cf-sec fin">
+    <div class="cf-section-header">Financing Activities</div>
+    <div class="cf-section-label rcpt">Cash receipts from</div>
+    <?php cfLine('depreciation', 'Add Back Depreciation', $depreciation, ['indent'=>1,'badge'=>$suggest]); ?>
+    <?php cfLine('other_fin_receipts', 'Other financing receipts', $otherFinRcpt, ['indent'=>1]); ?>
+    <div class="cf-section-label paid">Cash paid for — Management Withdrawals</div>
+    <div class="cf-wd-wrap">
+      <table class="cf-wd-table" id="wd-table">
+        <thead><tr><th>What is paid for</th><th class="c-amt" style="text-align:right">Amount</th><th class="c-act"></th></tr></thead>
+        <tbody id="wd-body">
+          <?php foreach ($withdrawalRows as $wr): ?>
+          <tr class="wd-row-tr">
+            <td><input class="cf-wd-inp txt" type="text" placeholder="e.g. Management Withdrawal" value="<?= htmlspecialchars($wr['item_name'] ?? '') ?>"></td>
+            <td class="c-amt"><input class="cf-wd-inp num" type="number" step="0.01" placeholder="0.00" value="<?= abs((float)$wr['amount']) > 0.004 ? number_format(abs((float)$wr['amount']), 2, '.', '') : '' ?>"></td>
+            <td class="c-act"><button class="btn-del-row" type="button" title="Remove row" onclick="delWdRow(this)"><?= $ico['x'] ?></button></td>
+          </tr>
+          <?php endforeach; ?>
+        </tbody>
+        <tfoot><tr><td class="total-label">Total</td><td class="total-val c-amt" id="wd-total"><?= number_format($withdrawalTotal, 2) ?></td><td></td></tr></tfoot>
+      </table>
+      <button class="btn-add-row" type="button" onclick="addWdRow()"><?= $ico['plus'] ?> Add Row</button>
     </div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input manual-field" id="sales" value="<?= number_format((float)$sales, 2, '.', '') ?>" oninput="recalc()" placeholder="0.00">
-    </div>
+    <?php cfTotal('tot_net_cf_financing', 'Net Cash Flow from Financing Activities', $calc['fin'], $fmt($calc['fin'])); ?>
   </div>
 
-  <div class="cf-section-label">Cash paid for</div>
-
-  <div class="cf-row indent">
-    <div class="cf-label">Inventory Purchases (Actual Expenses)</div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input manual-field deduction" id="inv_purchases" value="<?= number_format((float)$invPurc, 2, '.', '') ?>" oninput="recalc()" placeholder="0.00">
+  <!-- RESULT -->
+  <div class="cf-sum-row highlight">
+    <div class="cf-sum-label">Net Increase in Cash</div>
+    <div class="cf-sum-val <?= $calc['net'] < -0.004 ? 'neg' : '' ?>" id="sum_net_increase"><?= $fmt($calc['net']) ?></div>
+  </div>
+  <div class="cf-sum-row">
+    <div class="cf-sum-label">Cash at End of Month</div>
+    <div class="cf-sum-val <?= $calc['end'] < -0.004 ? 'neg' : '' ?>" id="sum_cash_end"><?= $fmt($calc['end']) ?></div>
+  </div>
+  <div class="cf-sum-row">
+    <div class="cf-sum-label">Closing Balance
+      <span class="auto-badge ref"><?= $ico['link'] ?>
+        <?= $closingBalanceRefDate !== null
+              ? 'Bank Statement, ' . date('M j, Y', strtotime($closingBalanceRefDate))
+              : 'No Bank Statement saved for ' . date('F Y', strtotime($lastDay)) . ' yet' ?>
+      </span>
     </div>
+    <div class="cf-sum-val" id="sum_closing_ref"><?= $closingBalanceRef !== null ? $fmt($closingBalanceRef) : '—' ?></div>
   </div>
-
-  <div class="cf-row indent">
-    <div class="cf-label">General operating and administrative expenses</div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input manual-field deduction" id="expenses" value="<?= number_format((float)$expenses, 2, '.', '') ?>" oninput="recalc()" placeholder="0.00">
-    </div>
-  </div>
-
-  <div class="cf-total">
-    <div class="cf-total-label">Net Cash Flow from Operations(PROFIT)</div>
-    <div class="cf-total-val" id="tot_net_cf_operations"><?= $fmt($netCfOperations) ?></div>
-  </div>
-
-  <div class="cf-row" style="border-top:8px solid #f8f9fb">
-    <div class="cf-label">Add Back Depreciation</div>
-    <div class="cf-input-wrap">
-      <input type="number" step="0.01" class="cf-input manual-field" id="depreciation" value="<?= number_format((float)$depreciation, 2, '.', '') ?>" oninput="recalc()" placeholder="0.00">
-    </div>
-  </div>
-
-  <div class="cf-section-label">Cash paid for</div>
-
-  <div class="cf-wd-wrap">
-    <table class="cf-wd-table" id="wd-table">
-      <thead>
-        <tr><th>What is Paid For</th><th style="text-align:right">Amount</th><th></th></tr>
-      </thead>
-      <tbody id="wd-body">
-        <?php foreach ($withdrawalRows as $wr): ?>
-        <tr class="wd-row-tr">
-          <td><input class="cf-wd-inp txt" type="text" placeholder="e.g. Management Withdrawal" value="<?= htmlspecialchars($wr['item_name'] ?? '') ?>" oninput="recalc()"></td>
-          <td><input class="cf-wd-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$wr['amount'] ?: '' ?>" oninput="recalc()"></td>
-          <td><button class="btn-del-row" onclick="delWdRow(this)">✕</button></td>
-        </tr>
-        <?php endforeach; ?>
-      </tbody>
-      <tfoot>
-        <tr>
-          <td class="total-label">TOTAL</td>
-          <td style="text-align:right" id="wd-total"><?= number_format($withdrawalTotal, 2) ?></td>
-          <td></td>
-        </tr>
-      </tfoot>
-    </table>
-    <button class="btn-add-row" onclick="addWdRow()">+ Add Row</button>
-  </div>
-
-  <div class="cf-total">
-    <div class="cf-total-label">Net Cash Flow from Financing Activities</div>
-    <div class="cf-total-val red" id="tot_net_cf_financing"><?= $fmt($netCfFinancing) ?></div>
-  </div>
-
-  <div class="cf-summary-block">
-    <div class="cf-summary-row highlight">
-      <div class="cf-summary-label">Net Increase in Cash</div>
-      <div class="cf-summary-val" id="sum_net_increase"><?= $fmt($netIncreaseCash) ?></div>
-    </div>
-  </div>
-
-  <div class="cf-summary-block cf-endblock">
-    <div class="cf-summary-row">
-      <div class="cf-summary-label">Cash at End of Month</div>
-      <div class="cf-summary-val" id="sum_cash_end"><?= $fmt($cashEnd) ?></div>
-    </div>
-    <div class="cf-summary-row">
-      <div class="cf-summary-label">
-        Closing Balance
-        <span class="auto-badge ref">
-          <?= $closingBalanceRefDate !== null
-                ? '↳ Auto from Bank Statement (' . date('M j, Y', strtotime($closingBalanceRefDate)) . ')'
-                : '↳ No Bank Statement entry saved for ' . date('F Y', strtotime($lastDay)) . ' yet' ?>
-        </span>
-      </div>
-      <div class="cf-summary-val" id="sum_closing_ref"><?= $closingBalanceRef !== null ? $fmt($closingBalanceRef) : '—' ?></div>
-    </div>
+  <div class="cf-sum-row" style="border-bottom:none">
+    <div class="cf-sum-label">(Short) Over</div>
+    <div class="cf-sum-val <?= ($calc['short_over'] ?? 0) < -0.004 ? 'neg' : '' ?>" id="sum_short_over"><?= $calc['short_over'] !== null ? $fmt($calc['short_over']) : '—' ?></div>
   </div>
 
 </div>
 </div>
 
-  </div></div>
+<!-- ═════ Sticky cash position ═════ -->
+<aside class="cf-aside">
+  <div class="cf-pos">
+    <div class="cf-pos-title">Cash Position · <?= $months[$fMonth-1] ?></div>
+    <div class="cf-hero"><div class="l">Cash at End of Month</div><div class="v" id="a_end"><?= $fmt($calc['end']) ?></div></div>
+    <div class="cf-formula">
+      <div class="cf-f-row"><span class="lbl"><span class="dot" style="background:#0e7490"></span>Cash at Beginning</span><span class="val" id="a_beg"><?= $fmt($cashBeg) ?></span></div>
+      <div class="cf-f-row"><span class="lbl"><span class="dot" style="background:var(--ops)"></span>+ Operations</span><span class="val <?= $calc['ops']<0?'neg':'' ?>" id="a_ops"><?= $fmt($calc['ops']) ?></span></div>
+      <div class="cf-f-row"><span class="lbl"><span class="dot" style="background:var(--inv)"></span>+ Investing</span><span class="val <?= $calc['inv']<0?'neg':'' ?>" id="a_inv"><?= $fmt($calc['inv']) ?></span></div>
+      <div class="cf-f-row"><span class="lbl"><span class="dot" style="background:var(--fin)"></span>+ Financing</span><span class="val <?= $calc['fin']<0?'neg':'' ?>" id="a_fin"><?= $fmt($calc['fin']) ?></span></div>
+      <div class="cf-f-row"><span class="lbl"><span class="dot" style="background:var(--neg)"></span>− Pull Out ROI</span><span class="val" id="a_roi"><?= $fmt($pullOutRoi) ?></span></div>
+    </div>
+    <?php
+      $so = $calc['short_over']; $cls = $so === null ? '' : (abs($so) < 0.005 ? 'ok' : ($so < 0 ? 'short' : 'over'));
+      $bt  = $so === null ? 'No bank data' : (abs($so) < 0.005 ? 'Balanced' : ($so < 0 ? 'Short' : 'Over'));
+    ?>
+    <div class="cf-recon <?= $cls ?>" id="a_recon">
+      <div class="r"><span>Closing Balance (bank)</span><b id="a_closing"><?= $closingBalanceRef !== null ? $fmt($closingBalanceRef) : '—' ?></b></div>
+      <div class="r"><span>Cash at End of Month</span><b id="a_end2"><?= $fmt($calc['end']) ?></b></div>
+      <div class="so"><span class="l">(Short) Over<span class="cf-badge" id="a_badge"><?= $bt ?></span></span><span class="v" id="a_short"><?= $so !== null ? $fmt($so) : '—' ?></span></div>
+    </div>
+  </div>
+</aside>
+
+</div><!-- /.cf-layout -->
+</div><!-- /.cf-page -->
 
 <script>
-function gv(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
-function fmt(n) { return n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
-function setEl(id, val) { const el = document.getElementById(id); if (el) el.textContent = fmt(val); }
+const PERIOD_QS   = 'month=<?= $fMonth ?>&year=<?= $fYear ?>';
+const CLOSING_REF = <?= $closingBalanceRef !== null ? json_encode((float)$closingBalanceRef) : 'null' ?>;
+const DEL_ICON    = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const FIELDS = ['cash_beg','pull_out_roi','sales','other_op_sales','inv_purchases','expenses',
+                'inv_sales_ppe','fees_income','ppe_purchase','other_inv_paid','depreciation','other_fin_receipts'];
 
-// ── Management Withdrawals row add/remove ──────────────────
+function gv(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
+function fmt(n) { return (Math.round((n + Number.EPSILON) * 100) / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function setEl(id, val, signed) {
+  const el = document.getElementById(id); if (!el) return;
+  el.textContent = fmt(val);
+  if (signed) el.classList.toggle('neg', val < -0.004);
+}
+
+// ── Management Withdrawals rows ────────────────────────────
 function addWdRow() {
-  const body = document.getElementById('wd-body');
   const tr = document.createElement('tr');
   tr.className = 'wd-row-tr';
   tr.innerHTML = `
-    <td><input class="cf-wd-inp txt" type="text" placeholder="e.g. Management Withdrawal" oninput="recalc()"></td>
-    <td><input class="cf-wd-inp num" type="number" step="0.01" placeholder="0.00" oninput="recalc()"></td>
-    <td><button class="btn-del-row" onclick="delWdRow(this)">✕</button></td>`;
-  body.appendChild(tr);
+    <td><input class="cf-wd-inp txt" type="text" placeholder="e.g. Management Withdrawal"></td>
+    <td class="c-amt"><input class="cf-wd-inp num" type="number" step="0.01" placeholder="0.00"></td>
+    <td class="c-act"><button class="btn-del-row" type="button" title="Remove row" onclick="delWdRow(this)">${DEL_ICON}</button></td>`;
+  document.getElementById('wd-body').appendChild(tr);
+  tr.querySelector('input').focus();
+  changed();
 }
-function delWdRow(btn) {
-  btn.closest('tr').remove();
-  recalc();
-}
-function wdTotal() {
-  let total = 0;
-  document.querySelectorAll('#wd-body tr.wd-row-tr').forEach(tr => {
-    total += parseFloat(tr.querySelector('.cf-wd-inp.num').value) || 0;
+function delWdRow(btn) { btn.closest('tr').remove(); changed(); }
+function wdRows() {
+  return [...document.querySelectorAll('#wd-body tr.wd-row-tr')].map(tr => {
+    const i = tr.querySelectorAll('input');
+    return { name: i[0]?.value || '', amount: Math.abs(parseFloat(i[1]?.value) || 0) };
   });
-  return total;
 }
+function wdTotal() { return wdRows().reduce((a, r) => a + r.amount, 0); }
 
+// ── Excel formulas (CASHFLOW sheet) ────────────────────────
 function recalc() {
-  const cashBeg   = gv('cash_beg');
-  const sales     = gv('sales');
-  const invPurc   = Math.abs(gv('inv_purchases'));
-  const expenses  = Math.abs(gv('expenses'));
-  const dep       = gv('depreciation');
-  const withdraw  = wdTotal();
+  const beg = gv('cash_beg'), roi = gv('pull_out_roi');
+  const ops = gv('sales') + gv('other_op_sales') - Math.abs(gv('inv_purchases')) - Math.abs(gv('expenses'));
+  const inv = gv('inv_sales_ppe') + gv('fees_income') - Math.abs(gv('ppe_purchase')) - Math.abs(gv('other_inv_paid'));
+  const wd  = wdTotal();
+  const fin = gv('depreciation') + gv('other_fin_receipts') - wd;
+  const end = beg + ops + inv + fin - roi;
+  const net = end - beg;
 
-  const netCfOperations = sales - invPurc - expenses;
-  const netCfFinancing  = dep + withdraw;
-  const netIncreaseCash = netCfOperations + netCfFinancing;
-  const cashEnd         = cashBeg + netIncreaseCash;
+  document.getElementById('wd-total').textContent = fmt(wd);
+  setEl('tot_net_cf_operations', ops, true);
+  setEl('tot_net_cf_investing',  inv, true);
+  setEl('tot_net_cf_financing',  fin, true);
+  setEl('sum_net_increase', net, true);
+  setEl('sum_cash_end', end, true);
 
-  document.getElementById('wd-total').textContent = fmt(withdraw);
-  setEl('tot_net_cf_operations', netCfOperations);
-  setEl('tot_net_cf_financing', netCfFinancing);
-  setEl('sum_net_increase', netIncreaseCash);
-  setEl('sum_cash_end', cashEnd);
-}
+  // Sticky panel
+  setEl('a_end', end); setEl('a_end2', end); setEl('a_beg', beg);
+  setEl('a_ops', ops, true); setEl('a_inv', inv, true); setEl('a_fin', fin, true); setEl('a_roi', roi);
 
-async function saveCashflow() {
-  const status = document.getElementById('saveStatus');
-  status.textContent = 'Saving…';
-
-  // 1. Save Management Withdrawal rows
-  const wdRows = [];
-  document.querySelectorAll('#wd-body tr.wd-row-tr').forEach(tr => {
-    const inps = tr.querySelectorAll('input');
-    wdRows.push({ name: inps[0]?.value || '', amount: parseFloat(inps[1]?.value) || 0 });
-  });
-  const fd1 = new FormData();
-  fd1.append('ajax_save_withdrawal_rows', '1');
-  fd1.append('rows', JSON.stringify(wdRows));
-  await fetch('h_cashflow.php?month=<?=$fMonth?>&year=<?=$fYear?>', {method:'POST', body:fd1});
-
-  // 2. Save main fields
-  const fd2 = new FormData();
-  fd2.append('ajax_save', '1');
-  fd2.append('cash_beg', gv('cash_beg'));
-  fd2.append('pull_out_roi', gv('pull_out_roi'));
-  fd2.append('sales', gv('sales'));
-  fd2.append('inv_purchases', gv('inv_purchases'));
-  fd2.append('expenses', gv('expenses'));
-  fd2.append('depreciation', gv('depreciation'));
-
-  try {
-    const res  = await fetch('h_cashflow.php?month=<?=$fMonth?>&year=<?=$fYear?>', {method:'POST', body:fd2});
-    const data = await res.json();
-    if (data.ok) {
-      status.textContent = '✓ Saved';
-      status.style.color = 'var(--accent)';
-      showToast('✓ Cashflow statement saved', 'success');
-    } else {
-      showToast('❌ ' + data.msg, 'error');
-      status.textContent = '❌ Error';
-    }
-  } catch(e) {
-    showToast('❌ Network error', 'error');
+  // (Short) Over = Closing Balance (Bank Statement) − Cash at End
+  const recon = document.getElementById('a_recon');
+  const badge = document.getElementById('a_badge');
+  recon.classList.remove('ok', 'short', 'over');
+  if (CLOSING_REF === null) {
+    document.getElementById('sum_short_over').textContent = '—';
+    document.getElementById('a_short').textContent = '—';
+    badge.textContent = 'No bank data';
+  } else {
+    const so = CLOSING_REF - end;
+    setEl('sum_short_over', so, true); setEl('a_short', so);
+    if (Math.abs(so) < 0.005) { recon.classList.add('ok');    badge.textContent = 'Balanced'; }
+    else if (so < 0)          { recon.classList.add('short'); badge.textContent = 'Short'; }
+    else                      { recon.classList.add('over');  badge.textContent = 'Over'; }
   }
-  setTimeout(() => { status.textContent = ''; }, 4000);
 }
+
+// ── Auto-save ───────────────────────────────────────────────
+let dirty = false, saving = null, timer = null, again = false, retry = null;
+const statusEl = document.getElementById('saveStatus');
+const statusTx = document.getElementById('saveStatusText');
+function setStatus(cls, text) { statusEl.className = 'cf-autosave ' + cls; statusTx.textContent = text; }
+
+function changed() {
+  recalc();
+  dirty = true;
+  setStatus('dirty', 'Unsaved changes…');
+  clearTimeout(timer); clearTimeout(retry);
+  timer = setTimeout(() => save(), 800);
+}
+
+function payload() {
+  const fd = new FormData();
+  fd.append('ajax_save', '1');
+  FIELDS.forEach(f => fd.append(f, gv(f)));
+  fd.append('wd_rows', JSON.stringify(wdRows()));
+  return fd;
+}
+
+function save(opts = {}) {
+  clearTimeout(timer);
+  if (saving) { again = true; return saving; }
+  dirty = false;
+  setStatus('saving', 'Saving…');
+  saving = (async () => {
+    try {
+      const res  = await fetch('h_cashflow.php?' + PERIOD_QS, { method: 'POST', body: payload(), keepalive: !!opts.keepalive });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.msg || 'Save failed');
+      if (!dirty) setStatus('saved', 'Saved ' + (data.saved_at || ''));
+      if (opts.toast) showToast('✓ Cashflow statement saved', 'success');
+    } catch (e) {
+      dirty = true;
+      setStatus('error', 'Not saved — retrying…');
+      if (opts.toast) showToast('❌ ' + e.message, 'error');
+      retry = setTimeout(() => save(), 5000);
+    } finally {
+      saving = null;
+      if (again) { again = false; save(); }
+    }
+  })();
+  return saving;
+}
+function saveNow() { return save({ toast: true }); }
+
+async function switchPeriod() {            // never lose edits when changing month/year
+  clearTimeout(timer);
+  if (dirty) await save(); else if (saving) await saving;
+  document.getElementById('periodForm').submit();
+}
+window.addEventListener('beforeunload', () => { if (dirty) save({ keepalive: true }); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save({ keepalive: true }); });
+
+// Any edit inside the statement triggers recalculation + auto-save
+document.getElementById('cfCard').addEventListener('input', e => {
+  if (e.target.matches('input') && !e.target.readOnly) changed();
+});
+document.getElementById('cfCard').addEventListener('focusin', e => {
+  if (e.target.matches('input[type=number]:not([readonly])')) e.target.select();
+});
 
 function showToast(msg, type) {
   const t = document.createElement('div');
-  t.className = 'flash flash-'+(type||'success')+' toast';
+  t.className = 'flash flash-' + (type || 'success') + ' toast';
   t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 4000);
