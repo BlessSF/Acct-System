@@ -250,148 +250,268 @@ include '../layout.php';
 ?>
 
 <style>
-.bs-header-card {
-  background: linear-gradient(135deg, #1e3060 0%, #0f2045 100%);
-  border-radius: var(--radius); padding: 20px 26px 16px;
-  margin-bottom: 18px; display: flex; align-items: flex-start;
-  justify-content: space-between; flex-wrap: wrap; gap: 12px;
-}
-.bs-header-card .eyebrow { font-family:var(--font-m); font-size:.58rem; text-transform:uppercase; letter-spacing:.14em; color:rgba(255,255,255,.45); margin-bottom:4px; }
-.bs-header-card .title   { font-size:1.2rem; font-weight:800; color:#fff; letter-spacing:-.02em; }
-.bs-header-card .subtitle{ font-family:var(--font-m); font-size:.67rem; color:rgba(255,255,255,.5); margin-top:4px; }
+/* ═══ H Bank Statement — redesigned (scoped to .bs-*) ═══ */
+.bs-page { --bs-navy:#1e3060; --bs-navy2:#0f2045; --bs-green:#0f7b5c; --bs-blue:#2563eb; --bs-amber:#d97706; --bs-red:#be123c; }
 
-.bs-controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
-.bs-save-status { font-family:var(--font-m); font-size:.72rem; color:var(--subtext); }
+/* Header */
+.bs-header-card {
+  position:relative; overflow:hidden;
+  background:linear-gradient(135deg,var(--bs-navy) 0%,var(--bs-navy2) 100%);
+  border-radius:14px; padding:22px 28px; margin-bottom:18px;
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;
+  box-shadow:0 6px 20px rgba(15,32,69,.18);
+}
+.bs-header-card::after {
+  content:''; position:absolute; right:-60px; top:-80px; width:260px; height:260px; border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.10),transparent 70%); pointer-events:none;
+}
+.bs-header-card .eyebrow { font-family:var(--font-m); font-size:.6rem; text-transform:uppercase; letter-spacing:.16em; color:rgba(255,255,255,.5); margin-bottom:6px; }
+.bs-header-card .title   { font-size:1.45rem; font-weight:800; color:#fff; letter-spacing:-.025em; line-height:1.1; }
+.bs-header-card .subtitle{ font-family:var(--font-m); font-size:.68rem; color:rgba(255,255,255,.58); margin-top:8px; }
+.bs-header-meta { display:flex; gap:8px; align-items:center; position:relative; z-index:1; }
+.bs-chip {
+  display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px;
+  background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.14); color:#fff;
+  font-family:var(--font-m); font-size:.66rem; font-weight:600; white-space:nowrap;
+}
+.bs-chip svg { width:12px; height:12px; }
+.bs-chip.locked { background:rgba(244,63,94,.22); border-color:rgba(244,63,94,.4); }
+
+/* Controls toolbar */
+.bs-controls {
+  display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  padding:12px 16px; margin-bottom:20px; box-shadow:0 1px 3px rgba(0,0,0,.04);
+}
+.bs-controls form { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.bs-date-label { font-family:var(--font-m); font-size:.66rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--subtext); }
+.bs-date-input {
+  padding:8px 12px; border:1px solid var(--border2); border-radius:8px; background:#fff;
+  font-family:var(--font-m); font-size:.8rem; color:var(--text); outline:none;
+}
+.bs-date-input:focus { border-color:var(--bs-green); box-shadow:0 0 0 3px rgba(15,123,92,.12); }
+.bs-btn {
+  display:inline-flex; align-items:center; gap:7px; padding:9px 16px; border-radius:8px;
+  font-family:var(--font-m); font-size:.76rem; font-weight:700; cursor:pointer; text-decoration:none;
+  border:1px solid var(--border2); background:#fff; color:var(--text); transition:all .15s;
+}
+.bs-btn svg { width:14px; height:14px; flex-shrink:0; }
+.bs-btn:hover { background:var(--surf2); border-color:#aab1bb; }
+.bs-btn.primary { background:var(--bs-green); border-color:var(--bs-green); color:#fff; box-shadow:0 2px 6px rgba(15,123,92,.25); }
+.bs-btn.primary:hover { background:#0b6249; border-color:#0b6249; }
+.bs-save-status { font-family:var(--font-m); font-size:.72rem; color:var(--subtext); min-width:70px; }
 
 .locked-banner {
-  display:flex; align-items:center; gap:8px;
+  display:flex; align-items:center; gap:10px;
   background:#fff1f2; border:1px solid #fecdd3; color:#9f1239;
-  padding:10px 16px; border-radius:8px; margin-bottom:16px;
+  padding:11px 16px; border-radius:10px; margin-bottom:16px;
   font-family:var(--font-m); font-size:.76rem; font-weight:600;
 }
+.locked-banner svg { width:16px; height:16px; flex-shrink:0; }
 input[disabled], textarea[disabled] { opacity:.65; cursor:not-allowed !important; }
 
-/* ── Section blocks (Cash in Bank / Accounts Receivable / Outstanding Checks) ── */
+/* Two-column layout: sections left, sticky summary right */
+.bs-layout { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:20px; align-items:start; }
+.bs-aside { position:sticky; top:72px; display:flex; flex-direction:column; gap:18px; }
+
+/* Section cards */
 .bs-section {
-  background:var(--surface); border:1px solid var(--border);
-  border-radius:var(--radius); box-shadow:0 2px 12px rgba(0,0,0,.06);
+  --c:var(--bs-green);
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  box-shadow:0 1px 3px rgba(0,0,0,.04),0 4px 14px rgba(0,0,0,.04);
   overflow:hidden; margin-bottom:18px;
 }
-.bs-section-title {
-  padding:10px 16px; font-family:var(--font-m); font-size:.75rem;
-  font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:#fff;
-  background:#1e3060;
+.bs-section[data-section="accounts_receivable"] { --c:var(--bs-blue); }
+.bs-section[data-section="outstanding_checks"]  { --c:var(--bs-amber); }
+.bs-section-head {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:13px 18px; border-bottom:1px solid var(--border); border-left:4px solid var(--c);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 7%,#fff),#fff 60%);
 }
-.bs-table { width:100%; border-collapse:collapse; }
-.bs-table th {
-  background:#5a5a5a; color:#fff; padding:6px 8px;
-  font-family:var(--font-m); font-size:.6rem; text-transform:uppercase;
-  letter-spacing:.06em; text-align:left; border:1px solid #444;
-}
-.bs-table th:last-child, .bs-table td:last-child { text-align:center; width:40px; }
-.bs-table td { padding:5px 8px; border:1px solid #e5e7eb; font-size:.8rem; vertical-align:middle; }
-.bs-inp { width:100%; border:1px solid #e0e0e0; background:#fafafa; border-radius:4px; font-family:var(--font-m); font-size:.78rem; outline:none; padding:6px 8px; }
-.bs-inp.num { text-align:right; }
-.bs-inp:focus { background:#fffbeb; border-color:#f5c542; box-shadow:0 0 0 2px rgba(245,197,66,.15); }
-.bs-table tfoot td {
-  background:#e8a4a4; color:#7a1f1f; font-family:var(--font-m);
-  font-weight:800; font-size:.82rem; padding:8px;
-  border:1px solid #d38a8a;
-}
-.bs-table tfoot td.total-label { text-align:right; }
-.bs-table tfoot td.total-value { text-align:right; }
-.btn-add-row { margin:8px 12px; padding:4px 12px; background:#1a4d1a; color:#fff; border:none; border-radius:5px; font-size:.7rem; font-weight:700; cursor:pointer; }
-.btn-add-row:hover { background:#155231; }
-.btn-del-row { background:#fee2e2; border:none; color:#991b1b; border-radius:4px; padding:2px 6px; font-size:.65rem; cursor:pointer; }
+.bs-section-title { display:flex; align-items:center; gap:10px; font-family:var(--font-m); font-size:.76rem; font-weight:800; letter-spacing:.09em; text-transform:uppercase; color:var(--bs-navy); }
+.bs-section-title .op { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:6px; background:var(--c); color:#fff; font-size:.8rem; line-height:1; }
+.bs-section-count { font-family:var(--font-m); font-size:.66rem; color:var(--subtext); }
+.bs-section-count b { color:var(--c); font-weight:800; font-size:.8rem; }
 
-/* ── Balance summary card ── */
-.bs-summary { max-width:560px; margin:0 auto 22px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:0 2px 12px rgba(0,0,0,.06); overflow:hidden; }
-.bs-row { display:flex; align-items:center; padding:11px 22px; border-bottom:1px solid rgba(255,255,255,.25); min-height:44px; gap:10px; }
+.bs-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.bs-table th {
+  padding:9px 18px; font-family:var(--font-m); font-size:.6rem; font-weight:700;
+  text-transform:uppercase; letter-spacing:.1em; text-align:left; color:var(--subtext);
+  background:var(--surf2); border-bottom:1px solid var(--border);
+}
+.bs-table th.col-amt, .bs-table td.col-amt { width:230px; }
+.bs-table th.col-act, .bs-table td.col-act { width:56px; text-align:center; }
+.bs-table td { padding:5px 10px; border-bottom:1px solid var(--surf3); vertical-align:middle; }
+.bs-table td:first-child { padding-left:14px; }
+.bs-table tbody tr:hover td { background:#fbfcfd; }
+.bs-inp {
+  width:100%; border:1px solid transparent; background:transparent; border-radius:7px;
+  font-family:var(--font-h); font-size:.86rem; color:var(--text); outline:none; padding:9px 10px; transition:all .12s;
+}
+.bs-inp.num { text-align:right; font-family:var(--font-m); font-variant-numeric:tabular-nums; font-weight:600; }
+.bs-inp::placeholder { color:#b3b9c3; font-weight:400; }
+.bs-table tbody tr:hover .bs-inp { background:#f6f7f9; }
+.bs-inp:focus, .bs-table tbody tr:hover .bs-inp:focus { background:#fff; border-color:var(--c); box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 16%,transparent); }
+.bs-table tfoot td {
+  padding:12px 18px; background:color-mix(in srgb,var(--c) 7%,#fff);
+  border-top:2px solid color-mix(in srgb,var(--c) 40%,#fff); border-bottom:none;
+  font-family:var(--font-m); font-weight:800; color:var(--bs-navy);
+}
+.bs-table tfoot td.total-label { text-align:right; font-size:.68rem; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); }
+.bs-table tfoot td.total-value { text-align:right; font-size:1rem; padding-right:20px; font-variant-numeric:tabular-nums; }
+.bs-section-foot { padding:10px 14px; border-top:1px solid var(--border); background:#fff; }
+.btn-add-row {
+  display:inline-flex; align-items:center; gap:6px; padding:7px 13px; background:#fff; color:var(--c);
+  border:1px dashed color-mix(in srgb,var(--c) 55%,#fff); border-radius:8px;
+  font-family:var(--font-m); font-size:.7rem; font-weight:700; cursor:pointer; transition:all .15s;
+}
+.btn-add-row:hover { background:color-mix(in srgb,var(--c) 8%,#fff); border-style:solid; }
+.btn-del-row {
+  display:inline-grid; place-items:center; width:28px; height:28px; border-radius:7px;
+  background:transparent; border:none; color:#b3b9c3; cursor:pointer; transition:all .12s;
+}
+.btn-del-row svg { width:14px; height:14px; }
+.btn-del-row:hover { background:#fee2e2; color:#b91c1c; }
+
+/* Summary card */
+.bs-summary { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06); overflow:hidden; }
+.bs-summary-title { padding:14px 20px; font-family:var(--font-m); font-size:.68rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); border-bottom:1px solid var(--border); background:var(--surf2); }
+.bs-calc { padding:14px 20px 6px; }
+.bs-calc-row { display:flex; align-items:center; justify-content:space-between; padding:7px 0; font-size:.82rem; color:var(--subtext2); }
+.bs-calc-row .lbl { display:flex; align-items:center; gap:9px; }
+.bs-calc-row .dot { width:9px; height:9px; border-radius:3px; }
+.bs-calc-row .val { font-family:var(--font-m); font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
+.bs-calc-row.minus .val { color:var(--bs-amber); }
+.bs-hero {
+  margin:10px 14px 14px; padding:16px 18px; border-radius:12px; color:#fff;
+  background:linear-gradient(135deg,var(--bs-navy),var(--bs-navy2));
+  box-shadow:0 6px 16px rgba(15,32,69,.22);
+}
+.bs-hero .bs-label { font-family:var(--font-m); font-size:.62rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.6); margin-bottom:4px; }
+.bs-hero .bs-input.readout { color:#fff; font-size:1.7rem; font-weight:800; letter-spacing:-.02em; }
+.bs-fields { padding:4px 20px 8px; border-top:1px solid var(--border); }
+.bs-row { padding:12px 0; border-bottom:1px solid var(--surf3); }
 .bs-row:last-child { border-bottom:none; }
-.bs-row.balance { background:#33cdd9; }
-.bs-row.balance .bs-label { color:#0a3a3d; font-weight:800; font-style:italic; }
-.bs-row.netchange { background:#33cdd9; border-top:2px solid #1ea3ad; }
-.bs-row.netchange .bs-label { color:#0a3a3d; font-weight:800; font-style:italic; }
-.bs-label { flex:1; font-size:.84rem; }
-.bs-value-wrap { width:160px; flex-shrink:0; }
-.bs-input { width:100%; padding:7px 12px; text-align:center; font-family:var(--font-m); font-size:.84rem; font-weight:700; color:var(--text); background:#fff; border:1px solid var(--border); border-radius:6px; outline:none; transition:border-color .15s; }
-.bs-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,123,92,.08); }
-.bs-input.readout { background:rgba(255,255,255,.9); font-size:1rem; font-weight:800; cursor:default; color:#0a3a3d; border-color:transparent; }
+.bs-row .bs-label { font-size:.8rem; font-weight:600; color:var(--text); margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.bs-row .bs-label small { font-family:var(--font-m); font-size:.62rem; font-weight:500; color:var(--subtext); }
+.bs-input {
+  width:100%; padding:10px 12px; text-align:right; font-family:var(--font-m); font-size:.92rem; font-weight:700;
+  font-variant-numeric:tabular-nums; color:var(--text); background:#fff;
+  border:1px solid var(--border2); border-radius:8px; outline:none; transition:border-color .15s, box-shadow .15s;
+}
+.bs-input:focus { border-color:var(--bs-green); box-shadow:0 0 0 3px rgba(15,123,92,.12); }
+.bs-input.readout { background:transparent; border:none; padding:0; text-align:left; cursor:default; box-shadow:none; }
+.bs-net { margin:0 14px 14px; padding:14px 18px; border-radius:12px; background:#f1f5f9; border:1px solid var(--border); transition:background .2s,border-color .2s; }
+.bs-net .bs-label { font-family:var(--font-m); font-size:.62rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--subtext2); margin-bottom:2px; }
+.bs-net .bs-input.readout { font-size:1.25rem; font-weight:800; color:var(--text); }
+.bs-net.pos { background:#ecfdf5; border-color:#a7f3d0; } .bs-net.pos .bs-input.readout { color:#047857; }
+.bs-net.neg { background:#fff1f2; border-color:#fecdd3; } .bs-net.neg .bs-input.readout { color:#be123c; }
 input[type=number] { appearance:textfield; -moz-appearance:textfield; }
 input[type=number]::-webkit-outer-spin-button,
 input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
 
-/* ── Remarks ── */
-.bs-remarks { max-width:560px; margin:0 auto 22px; background:#595959; border-radius:var(--radius); overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,.06); }
-.bs-remarks-title { padding:12px 22px; font-family:var(--font-m); font-size:.8rem; font-weight:800; letter-spacing:.08em; color:#ff9db3; text-transform:uppercase; }
+/* Remarks */
+.bs-remarks { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); overflow:hidden; }
+.bs-remarks-title { padding:12px 20px; font-family:var(--font-m); font-size:.68rem; font-weight:800; letter-spacing:.12em; color:var(--subtext2); text-transform:uppercase; background:var(--surf2); border-bottom:1px solid var(--border); }
 .bs-remarks textarea {
-  width:calc(100% - 44px); margin:0 22px 18px; min-height:70px; resize:vertical;
-  padding:10px 12px; font-family:var(--font-h); font-size:.82rem; color:var(--text);
-  background:#fff; border:1px solid var(--border); border-radius:8px; outline:none;
+  display:block; width:calc(100% - 28px); margin:14px; min-height:90px; resize:vertical;
+  padding:11px 13px; font-family:var(--font-h); font-size:.84rem; color:var(--text);
+  background:#fff; border:1px solid var(--border2); border-radius:9px; outline:none;
 }
+.bs-remarks textarea:focus { border-color:var(--bs-green); box-shadow:0 0 0 3px rgba(15,123,92,.12); }
 
-/* ── Lock button + popover (mirrors h_sales_report.php) ── */
+/* Lock button + popover */
 .lock-wrap { position:relative; display:inline-block; }
 .btn-lock {
-  display:inline-flex; align-items:center; gap:6px;
+  display:inline-flex; align-items:center; gap:7px;
   padding:9px 16px; border-radius:8px; cursor:pointer;
-  font-family:var(--font-m); font-size:.78rem; font-weight:700;
-  border:1px solid var(--border); background:#fff; color:var(--text);
-  transition:all .15s;
+  font-family:var(--font-m); font-size:.76rem; font-weight:700;
+  border:1px solid var(--border2); background:#fff; color:var(--text); transition:all .15s;
 }
-.btn-lock:hover { background:#f8f9fb; }
+.btn-lock svg { width:14px; height:14px; }
+.btn-lock:hover { background:var(--surf2); }
 .btn-lock.is-locked { background:#fff1f2; color:#be123c; border-color:#fecdd3; }
 .btn-lock.is-locked:hover { background:#ffe4e6; }
 .lock-badge-static {
-  display:inline-flex; align-items:center; gap:6px;
-  padding:9px 16px; border-radius:8px;
-  font-family:var(--font-m); font-size:.78rem; font-weight:700;
-  border:1px solid var(--border); background:#f8f9fb; color:var(--subtext);
+  display:inline-flex; align-items:center; gap:7px; padding:9px 16px; border-radius:8px;
+  font-family:var(--font-m); font-size:.76rem; font-weight:700;
+  border:1px solid var(--border); background:var(--surf2); color:var(--subtext);
 }
+.lock-badge-static svg { width:14px; height:14px; }
 .lock-popover {
-  display:none; position:absolute; top:calc(100% + 8px); left:0; z-index:200;
-  width:280px; background:#fff; border:1px solid var(--border); border-radius:10px;
-  box-shadow:0 10px 30px rgba(0,0,0,.14); padding:16px; text-align:left;
+  display:none; position:absolute; top:calc(100% + 8px); right:0; z-index:200;
+  width:290px; background:#fff; border:1px solid var(--border); border-radius:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.16); padding:16px; text-align:left;
 }
 .lock-popover-title { font-family:var(--font-m); font-size:.85rem; font-weight:800; color:var(--text); margin-bottom:6px; }
 .lock-popover-date  { font-family:var(--font-m); font-size:.8rem; font-weight:700; color:var(--accent); margin-bottom:8px; }
 .lock-popover-desc  { font-family:var(--font-h); font-size:.75rem; color:var(--subtext); line-height:1.45; margin-bottom:14px; }
 .lock-popover-actions { display:flex; justify-content:flex-end; gap:8px; }
-.lock-popover-actions button {
-  padding:7px 14px; border-radius:6px; font-family:var(--font-m); font-size:.72rem; font-weight:700;
-  cursor:pointer; border:1px solid var(--border); background:#fff; color:var(--text);
-}
+.lock-popover-actions button { padding:7px 14px; border-radius:7px; font-family:var(--font-m); font-size:.72rem; font-weight:700; cursor:pointer; border:1px solid var(--border2); background:#fff; color:var(--text); }
 .lock-popover-actions .btn-confirm { background:#be123c; border-color:#be123c; color:#fff; }
 .lock-popover-actions .btn-confirm:hover { background:#9f1239; }
 .lock-popover-actions .btn-confirm.unlock { background:#0f7b5c; border-color:#0f7b5c; }
 .lock-popover-actions .btn-confirm.unlock:hover { background:#0b5f47; }
-.lock-popover-actions .btn-cancel:hover { background:#f8f9fb; }
+.lock-popover-actions .btn-cancel:hover { background:var(--surf2); }
 .toast { position:fixed; top:68px; right:22px; z-index:9999; max-width:320px; animation:fadeSlideDown .3s ease; }
+
+/* Responsive */
+@media (max-width:1100px) {
+  .bs-layout { grid-template-columns:1fr; }
+  .bs-aside { position:static; }
+}
+@media (max-width:640px) {
+  .bs-header-card { padding:18px; }
+  .bs-table th.col-amt, .bs-table td.col-amt { width:130px; }
+  .bs-controls { padding:12px; }
+}
 </style>
+
+<?php
+// Inline SVG icons (no emoji / external deps)
+$ico = [
+  'save'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>',
+  'down'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+  'lock'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  'unlock'=> '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+  'cal'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+  'plus'  => '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  'x'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+];
+$secOp = ['cash_in_bank' => '＝', 'accounts_receivable' => '+', 'outstanding_checks' => '−'];
+$secDot = ['cash_in_bank' => 'var(--bs-green)', 'accounts_receivable' => 'var(--bs-blue)', 'outstanding_checks' => 'var(--bs-amber)'];
+?>
+
+<div class="bs-page">
 
 <!-- Header -->
 <div class="bs-header-card">
-  <div>
+  <div style="position:relative;z-index:1">
     <div class="eyebrow">H Branch · Bank</div>
     <div class="title">Bank Statement</div>
     <div class="subtitle">Cash in Bank + Accounts Receivable − Outstanding Checks · Closing Balance auto-calculated</div>
   </div>
-  <span style="background:rgba(255,255,255,.1);color:#fff;padding:5px 14px;border-radius:20px;font-family:var(--font-m);font-size:.65rem;font-weight:600;align-self:flex-start">📌 H</span>
+  <div class="bs-header-meta">
+    <span class="bs-chip"><?= $ico['cal'] ?> <?= date('M j, Y', strtotime($fDate)) ?></span>
+    <?php if ($locked): ?><span class="bs-chip locked"><?= $ico['lock'] ?> Locked</span><?php endif; ?>
+    <span class="bs-chip">H</span>
+  </div>
 </div>
 
 <?php if ($locked): ?>
 <div class="locked-banner">
-  🔒 <?= date('M j, Y', strtotime($fDate)) ?> is locked by management. All fields on this page are read-only.
+  <?= $ico['lock'] ?>
+  <span><?= date('M j, Y', strtotime($fDate)) ?> is locked by management. All fields on this page are read-only.</span>
 </div>
 <?php endif; ?>
 
 <!-- Controls -->
 <div class="bs-controls">
-  <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <label style="font-family:var(--font-m);font-size:.78rem;font-weight:700;color:var(--text)">Date Ends:</label>
-    <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
-    <button type="button" class="btn btn-primary" onclick="saveAll()">💾 Save All</button>
-    <a href="h_bank_statement.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download CSV</a>
+  <form method="GET">
+    <label class="bs-date-label" for="bsDate">Date Ends</label>
+    <input type="date" id="bsDate" name="date" class="bs-date-input" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
+    <button type="button" class="bs-btn primary" onclick="saveAll()"><?= $ico['save'] ?> Save All</button>
+    <a href="h_bank_statement.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="bs-btn"><?= $ico['down'] ?> Download CSV</a>
     <span id="saveStatus" class="bs-save-status"></span>
   </form>
 
@@ -399,11 +519,11 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:
   <div class="lock-wrap">
     <button type="button" class="btn-lock <?= $locked ? 'is-locked' : '' ?>" id="lockBtn" onclick="toggleLockPopover(event)"
       title="<?= $locked ? 'Unlock '.date('M j, Y', strtotime($fDate)) : 'Lock '.date('M j, Y', strtotime($fDate)) ?>">
-      <?= $locked ? '🔒 Locked' : '🔓 Lock' ?>
+      <?= $locked ? $ico['lock'].' Locked' : $ico['unlock'].' Lock' ?>
     </button>
     <div class="lock-popover" id="lockPopover">
       <div class="lock-popover-title"><?= $locked ? 'Unlock this date?' : 'Lock this date?' ?></div>
-      <div class="lock-popover-date">📅 <?= date('l, M j, Y', strtotime($fDate)) ?></div>
+      <div class="lock-popover-date"><?= date('l, M j, Y', strtotime($fDate)) ?></div>
       <div class="lock-popover-desc">
         <?= $locked
             ? 'This will make the Bank Statement editable again for this date.'
@@ -416,81 +536,106 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:
     </div>
   </div>
   <?php elseif ($locked): ?>
-  <span class="lock-badge-static" title="Locked by management">🔒 Locked</span>
+  <span class="lock-badge-static" title="Locked by management"><?= $ico['lock'] ?> Locked</span>
   <?php endif; ?>
 </div>
 
+<div class="bs-layout">
+
+<!-- ═════ LEFT: detail sections ═════ -->
+<div class="bs-main">
 <?php foreach ($SECTIONS as $sec => $info):
     $rows = $sectionRows[$sec] ?? [];
 ?>
-<!-- ══════════════════════════════════════════════════════════
-     <?= $info['label'] ?> SECTION
-════════════════════════════════════════════════════════════ -->
+<!-- <?= $info['label'] ?> SECTION -->
 <div class="bs-section" data-section="<?= $sec ?>">
-  <div class="bs-section-title"><?= $info['label'] ?></div>
+  <div class="bs-section-head">
+    <div class="bs-section-title"><span class="op"><?= $secOp[$sec] ?></span><?= $info['label'] ?></div>
+    <div class="bs-section-count"><b class="bs-count"><?= max(1, count($rows)) ?></b> <span class="bs-count-lbl"><?= max(1, count($rows)) === 1 ? 'row' : 'rows' ?></span></div>
+  </div>
   <div style="overflow-x:auto">
   <table class="bs-table">
     <thead>
-      <tr><th>Item</th><th style="text-align:right">Amount</th><th></th></tr>
+      <tr><th>Item</th><th class="col-amt" style="text-align:right">Amount</th><th class="col-act"></th></tr>
     </thead>
     <tbody class="bs-body">
       <?php if (empty($rows)): $rows = [['item_name'=>'','amount'=>0]]; endif; ?>
       <?php foreach ($rows as $r): ?>
       <tr class="bs-row-tr">
         <td><input class="bs-inp txt" type="text" placeholder="Enter name…" value="<?= htmlspecialchars($r['item_name'] ?? '') ?>" oninput="recalc()"></td>
-        <td><input class="bs-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$r['amount'] ?: '' ?>" oninput="recalc()"></td>
-        <td><button class="btn-del-row" onclick="delRow(this,'<?= $sec ?>')">✕</button></td>
+        <td class="col-amt"><input class="bs-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$r['amount'] ?: '' ?>" oninput="recalc()"></td>
+        <td class="col-act"><button class="btn-del-row" type="button" title="Remove row" onclick="delRow(this,'<?= $sec ?>')"><?= $ico['x'] ?></button></td>
       </tr>
       <?php endforeach; ?>
     </tbody>
     <tfoot>
       <tr>
-        <td class="total-label" colspan="2">TOTAL</td>
-        <td class="total-value" id="tot-<?= $sec ?>" style="text-align:right"><?= number_format($secTotal($sec), 2) ?></td>
+        <td class="total-label">Total</td>
+        <td class="total-value col-amt" id="tot-<?= $sec ?>"><?= number_format($secTotal($sec), 2) ?></td>
+        <td class="col-act"></td>
       </tr>
     </tfoot>
   </table>
   </div>
-  <button class="btn-add-row" onclick="addRow('<?= $sec ?>')">+ Add Row</button>
+  <div class="bs-section-foot">
+    <button class="btn-add-row" type="button" onclick="addRow('<?= $sec ?>')"><?= $ico['plus'] ?> Add Row</button>
+  </div>
 </div>
 <?php endforeach; ?>
-
-<!-- ══════════════════════════════════════════════════════════
-     BALANCE SUMMARY
-════════════════════════════════════════════════════════════ -->
-<div class="bs-summary">
-  <div class="bs-row balance">
-    <div class="bs-label">Opening Balance</div>
-    <div class="bs-value-wrap"><input class="bs-input" id="opening_balance" type="number" step="0.01" value="<?= $v('opening_balance') ?: '' ?>" oninput="recalc()"></div>
-  </div>
-  <div class="bs-row balance">
-    <div class="bs-label">ROI Pull Out</div>
-    <div class="bs-value-wrap"><input class="bs-input" id="roi_pull_out" type="number" step="0.01" value="<?= $v('roi_pull_out') ?: '' ?>" oninput="recalc()"></div>
-  </div>
-  <div class="bs-row balance">
-    <div class="bs-label">Closing Balance</div>
-    <div class="bs-value-wrap"><input class="bs-input readout" id="closing_balance" type="text" readonly value="<?= number_format($closingBalanceCalc, 2) ?>"></div>
-  </div>
-  <div class="bs-row netchange">
-    <div class="bs-label">Net Increase/Decrease in Cash</div>
-    <div class="bs-value-wrap"><input class="bs-input readout" id="net_change" type="text" readonly value="<?= number_format($netChangeCalc, 2) ?>"></div>
-  </div>
 </div>
 
-<!-- ══════════════════════════════════════════════════════════
-     REMARKS
-════════════════════════════════════════════════════════════ -->
-<div class="bs-remarks">
-  <div class="bs-remarks-title">Remarks</div>
-  <textarea id="remarks" placeholder="Optional notes…"><?= htmlspecialchars($vs('remarks')) ?></textarea>
-</div>
+<!-- ═════ RIGHT: sticky balance summary + remarks ═════ -->
+<aside class="bs-aside">
+  <div class="bs-summary">
+    <div class="bs-summary-title">Balance Summary</div>
+
+    <div class="bs-calc">
+      <?php foreach ($SECTIONS as $sec => $info): ?>
+      <div class="bs-calc-row <?= $sec === 'outstanding_checks' ? 'minus' : '' ?>">
+        <span class="lbl"><span class="dot" style="background:<?= $secDot[$sec] ?>"></span><?= $secOp[$sec] === '＝' ? '' : $secOp[$sec].' ' ?><?= str_replace(' In ', ' in ', ucwords(strtolower($info['label']))) ?></span>
+        <span class="val" id="sum-<?= $sec ?>"><?= number_format($secTotal($sec), 2) ?></span>
+      </div>
+      <?php endforeach; ?>
+    </div>
+
+    <div class="bs-hero">
+      <div class="bs-label">Closing Balance</div>
+      <input class="bs-input readout" id="closing_balance" type="text" readonly value="<?= number_format($closingBalanceCalc, 2) ?>">
+    </div>
+
+    <div class="bs-fields">
+      <div class="bs-row">
+        <div class="bs-label">Opening Balance</div>
+        <input class="bs-input" id="opening_balance" type="number" step="0.01" placeholder="0.00" value="<?= $v('opening_balance') ?: '' ?>" oninput="recalc()">
+      </div>
+      <div class="bs-row">
+        <div class="bs-label">ROI Pull Out <small>memo only</small></div>
+        <input class="bs-input" id="roi_pull_out" type="number" step="0.01" placeholder="0.00" value="<?= $v('roi_pull_out') ?: '' ?>" oninput="recalc()">
+      </div>
+    </div>
+
+    <div class="bs-net" id="netBox">
+      <div class="bs-label">Net Increase / Decrease in Cash</div>
+      <input class="bs-input readout" id="net_change" type="text" readonly value="<?= number_format($netChangeCalc, 2) ?>">
+    </div>
+  </div>
+
+  <div class="bs-remarks">
+    <div class="bs-remarks-title">Remarks</div>
+    <textarea id="remarks" placeholder="Optional notes…"><?= htmlspecialchars($vs('remarks')) ?></textarea>
+  </div>
+</aside>
+
+</div><!-- /.bs-layout -->
+</div><!-- /.bs-page -->
 
 <script>
 const FDATE = "<?= htmlspecialchars($fDate) ?>";
 const REPORT_LOCKED = <?= $locked ? 'true' : 'false' ?>;
 const SECTIONS = <?= json_encode(array_keys($SECTIONS)) ?>;
 
-function fmt(n) { return (Math.round((n + Number.EPSILON) * 100) / 100).toFixed(2); }
+const DEL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+function fmt(n) { return (Math.round((n + Number.EPSILON) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 // ── Row add/remove ──────────────────────────────────────────
 function addRow(section) {
@@ -500,9 +645,11 @@ function addRow(section) {
   tr.className = 'bs-row-tr';
   tr.innerHTML = `
     <td><input class="bs-inp txt" type="text" placeholder="Enter name…" oninput="recalc()"></td>
-    <td><input class="bs-inp num" type="number" step="0.01" placeholder="0.00" oninput="recalc()"></td>
-    <td><button class="btn-del-row" onclick="delRow(this,'${section}')">✕</button></td>`;
+    <td class="col-amt"><input class="bs-inp num" type="number" step="0.01" placeholder="0.00" oninput="recalc()"></td>
+    <td class="col-act"><button class="btn-del-row" type="button" title="Remove row" onclick="delRow(this,'${section}')">${DEL_ICON}</button></td>`;
   section_el.appendChild(tr);
+  recalc();
+  tr.querySelector('input').focus();
 }
 function delRow(btn, section) {
   if (REPORT_LOCKED) return;
@@ -523,6 +670,14 @@ function recalc() {
     });
     const totEl = document.getElementById('tot-' + sec);
     if (totEl) totEl.textContent = fmt(total);
+    const sumEl = document.getElementById('sum-' + sec);
+    if (sumEl) sumEl.textContent = fmt(total);
+    const cnt = section_el.querySelector('.bs-count');
+    if (cnt) {
+      const n = section_el.querySelectorAll('tbody.bs-body tr.bs-row-tr').length;
+      cnt.textContent = n;
+      section_el.querySelector('.bs-count-lbl').textContent = n === 1 ? 'row' : 'rows';
+    }
     if (sec === 'cash_in_bank') cashInBank = total;
     if (sec === 'accounts_receivable') accountsReceivable = total;
     if (sec === 'outstanding_checks') outstandingChecks = total;
@@ -534,6 +689,11 @@ function recalc() {
 
   document.getElementById('closing_balance').value = fmt(closing);
   document.getElementById('net_change').value = fmt(netChange);
+  const nb = document.getElementById('netBox');
+  if (nb) {
+    nb.classList.toggle('pos', netChange > 0.004);
+    nb.classList.toggle('neg', netChange < -0.004);
+  }
 }
 
 // ── Save All ─────────────────────────────────────────────────
