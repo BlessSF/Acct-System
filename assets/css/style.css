@@ -151,131 +151,109 @@
 /* ────────────────────────────────────────────────────────────
    DOIS SALES REPORT – styles matching Excel layout
 ──────────────────────────────────────────────────────────── */
-.page-dois_sales_report .sr-page { font-family:var(--font-h,'Inter',sans-serif); }
 
-.page-dois_sales_report .sr-header-card {
-  background:linear-gradient(135deg,#1e3060,#0f2045);
-  border-radius:var(--radius,8px); padding:18px 24px;
-  margin-bottom:16px; display:flex; align-items:center;
-  justify-content:space-between; flex-wrap:wrap; gap:10px;
-}
-.page-dois_sales_report .sr-header-card .eyebrow { font-size:.56rem; text-transform:uppercase; letter-spacing:.14em; color:rgba(255,255,255,.45); margin-bottom:3px; }
-.page-dois_sales_report .sr-header-card .title { font-size:1.1rem; font-weight:800; color:#fff; }
-.page-dois_sales_report .sr-header-card .subtitle { font-size:.64rem; color:rgba(255,255,255,.5); margin-top:3px; }
-.page-dois_sales_report .sr-controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
-.page-dois_sales_report .toast { position:fixed; top:68px; right:22px; z-index:9999; max-width:320px; animation:fadeSlideDown .3s ease; }
+
+
+
+
+
+
+
 
 /* ── 3-col sub-section grid (top area) ── */
-.page-dois_sales_report .sub-grid-3 { display:grid; grid-template-columns:repeat(3,1fr); gap:0; border:1px solid #ccc; border-radius:8px; overflow:hidden; margin-bottom:14px; background:#fff; box-shadow:0 2px 10px rgba(0,0,0,.07); }
-.page-dois_sales_report .sub-grid-3 .sub-col { border-right:1px solid #ddd; }
-.page-dois_sales_report .sub-grid-3 .sub-col:last-child { border-right:none; }
+
+
+
 
 /* column title bar */
-.page-dois_sales_report .sub-col-title {
-  padding:8px 12px; font-size:.65rem; font-weight:800;
-  text-transform:uppercase; letter-spacing:.07em; color:#fff; text-align:center;
-}
-.page-dois_sales_report .sub-col-title.orange { background:#E65100; }
-.page-dois_sales_report .sub-col-title.pink { background:#c2185b; }
-.page-dois_sales_report .sub-col-title.appigo { background:#9c27b0; }
-.page-dois_sales_report .sub-col-title.green { background:#1f6b3f; }
-.page-dois_sales_report .sub-col-title.gcred { background:#d32f2f; }
-.page-dois_sales_report .sub-col-title.gccard { background:#388e3c; }
+
+
+
+
+
+
+
 
 /* column header row */
-.page-dois_sales_report .sub-col-hdr { display:grid; grid-template-columns:1fr 100px 26px; background:#eee; border-bottom:1px solid #ccc; }
-.page-dois_sales_report .sub-col-hdr span { padding:4px 7px; font-size:.58rem; font-weight:700; text-transform:uppercase; color:#444; border-right:1px solid #ccc; }
-.page-dois_sales_report .sub-col-hdr span:last-child { border-right:none; }
+
+
+
 
 /* data rows */
-.page-dois_sales_report .sub-data-row { display:grid; grid-template-columns:1fr 100px 26px; border-bottom:1px solid #f0f2f5; align-items:center; min-height:30px; }
-.page-dois_sales_report .sub-data-row:hover { background:#fafbfc; }
-.page-dois_sales_report .sub-inp { width:100%; border:1px solid #e0e0e0; background:#fafafa; border-radius:3px; font-size:.73rem; padding:4px 6px; outline:none; }
-.page-dois_sales_report .sub-inp.num { text-align:right; }
-.page-dois_sales_report .sub-inp:focus { background:#fffbeb; border-color:#e8b64c; }
-.page-dois_sales_report .sub-footer-row { display:grid; grid-template-columns:1fr 100px; background:#e8b64c; border-top:2px solid #c99a2e; }
-.page-dois_sales_report .sub-footer-row span { padding:5px 8px; font-size:.72rem; font-weight:800; border-right:1px solid #c99a2e; font-family:var(--font-m,'Inter',sans-serif); }
-.page-dois_sales_report .sub-footer-row span:last-child { text-align:right; border-right:none; }
-.page-dois_sales_report .btn-add-sub { margin:5px 8px; padding:3px 9px; background:#1b4332; color:#fff; border:none; border-radius:4px; font-size:.63rem; font-weight:700; cursor:pointer; }
-.page-dois_sales_report .btn-add-sub:hover { background:#123d26; }
-.page-dois_sales_report .btn-del-sub { background:#fee2e2; border:none; color:#991b1b; border-radius:3px; padding:2px 4px; font-size:.6rem; cursor:pointer; }
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── Dine-in table ── */
-.page-dois_sales_report .dinein-wrap { background:#fff; border:1px solid #ccc; border-radius:8px; overflow:hidden; margin-bottom:14px; box-shadow:0 2px 10px rgba(0,0,0,.07); }
-.page-dois_sales_report .dinein-title { background:#223a70; color:#fff; padding:9px 14px; font-size:.68rem; font-weight:800; text-transform:uppercase; letter-spacing:.07em; }
-.page-dois_sales_report .di-table { width:100%; border-collapse:collapse; font-size:.74rem; }
-.page-dois_sales_report .di-table th { background:#d32f2f; color:#fff; padding:7px 8px; font-size:.6rem; text-transform:uppercase; letter-spacing:.05em; text-align:center; border:1px solid #b71c1c; white-space:nowrap; }
-.page-dois_sales_report .di-table th.sub2 { background:#555; font-size:.57rem; }
-.page-dois_sales_report .di-table td { padding:4px 6px; border:1px solid #e5e9f0; vertical-align:middle; }
-.page-dois_sales_report .di-table tfoot td { background:#e8b64c; font-weight:800; border:1px solid #c99a2e; font-size:.76rem; padding:6px 8px; }
-.page-dois_sales_report .di-table tfoot td.lbl { background:#223a70; color:#fff; }
-.page-dois_sales_report .di-table tfoot td.grand { background:#223a70; color:#fff; font-weight:800; }
-.page-dois_sales_report .di-inp { width:100%; border:none; background:transparent; font-family:var(--font-m,'Inter',sans-serif); font-size:.73rem; text-align:right; outline:none; }
-.page-dois_sales_report .di-inp:focus { background:#fffbeb; border-radius:2px; }
-.page-dois_sales_report .di-inp.txt { text-align:left; }
-.page-dois_sales_report .btn-add-di { margin:6px 10px; padding:3px 10px; background:#1b4332; color:#fff; border:none; border-radius:4px; font-size:.65rem; font-weight:700; cursor:pointer; }
-.page-dois_sales_report .btn-del-di { background:#fee2e2; border:none; color:#991b1b; border-radius:3px; padding:2px 5px; font-size:.62rem; cursor:pointer; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── Summary card ── */
-.page-dois_sales_report .summary-wrap { max-width:640px; margin:0 auto 20px; }
-.page-dois_sales_report .summary-card { background:#fff; border:1px solid #ccc; border-radius:8px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,.08); }
-.page-dois_sales_report .summary-title { background:#1f6b3f; padding:13px 24px; text-align:center; font-size:.92rem; font-weight:800; color:#fff; letter-spacing:.06em; text-transform:uppercase; }
-.page-dois_sales_report .sr-row { display:flex; align-items:center; padding:8px 20px; border-bottom:1px solid #f0f2f5; min-height:40px; gap:8px; }
-.page-dois_sales_report .sr-row:last-child { border-bottom:none; }
-.page-dois_sales_report .sr-row.orange-hdr { background:#E65100; }
-.page-dois_sales_report .sr-row.orange-hdr .sr-lbl { color:#fff; font-weight:800; }
-.page-dois_sales_report .sr-row.orange-sub { background:#FF7043; }
-.page-dois_sales_report .sr-row.orange-sub .sr-lbl { color:#fff; font-weight:600; font-size:.78rem; }
-.page-dois_sales_report .sr-row.green-row { background:#1f6b3f; }
-.page-dois_sales_report .sr-row.green-row .sr-lbl { color:#fff; font-weight:700; }
-.page-dois_sales_report .sr-row.white-row { background:#fff; }
-.page-dois_sales_report .sr-row.pink-row { background:#fce4ec; }
-.page-dois_sales_report .sr-row.gray-row { background:#f0f0f0; }
-.page-dois_sales_report .sr-row.net-row { background:#e8b64c; }
-.page-dois_sales_report .sr-row.net-row .sr-lbl { color:#3e2f00; font-weight:800; font-style:italic; }
-.page-dois_sales_report .sr-row.coh-row { background:#1e3060; }
-.page-dois_sales_report .sr-row.coh-row .sr-lbl { color:#fff; font-weight:800; font-style:italic; }
-.page-dois_sales_report .sr-row.short-row { background:#dc3545; }
-.page-dois_sales_report .sr-row.short-row .sr-lbl { color:#fff; font-weight:800; }
-.page-dois_sales_report .sr-row.remarks-row { background:#f9f9f9; min-height:52px; align-items:flex-start; padding-top:10px; }
-.page-dois_sales_report .sr-lbl { flex:1; font-size:.82rem; color:#1a1d23; font-weight:600; text-align:right; padding-right:12px; }
-.page-dois_sales_report .sr-note { font-size:.63rem; color:rgba(255,255,255,.65); white-space:nowrap; font-style:italic; }
-.page-dois_sales_report .sr-note.dk { color:#888; }
-.page-dois_sales_report .sr-val { width:150px; flex-shrink:0; }
-.page-dois_sales_report .sr-inp { width:100%; padding:6px 10px; text-align:center; font-family:var(--font-m,'Inter',sans-serif); font-size:.82rem; font-weight:700; color:#1a1d23; background:#fff; border:1px solid #dde; border-radius:5px; outline:none; }
-.page-dois_sales_report .sr-inp:focus { border-color:#223a70; box-shadow:0 0 0 2px rgba(26,58,138,.1); }
-.page-dois_sales_report .sr-inp.ro { background:rgba(255,255,255,.9); cursor:default; border-color:transparent; font-size:.88rem; font-weight:800; }
-.page-dois_sales_report .sr-row.net-row .sr-inp.ro { background:#fff; color:#7a5c00; }
-.page-dois_sales_report .sr-row.coh-row .sr-inp { background:#fff; }
-.page-dois_sales_report .sr-row.short-row .sr-inp.ro { background:#fff; }
-.page-dois_sales_report .sr-inp.remarks-inp { text-align:left; font-weight:400; font-size:.78rem; resize:vertical; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── Visual polish pass ── */
-.page-dois_sales_report .sr-header-card { position:relative; overflow:hidden; }
-.page-dois_sales_report .sr-header-card::before {
-  content:''; position:absolute; top:-60%; right:-8%;
-  width:280px; height:280px; border-radius:50%;
-  background:radial-gradient(circle, rgba(255,255,255,.07) 0%, transparent 70%);
-  pointer-events:none;
-}
-.page-dois_sales_report .sr-section { transition:box-shadow .2s ease; }
-.page-dois_sales_report .sr-section:hover { box-shadow:0 4px 20px rgba(0,0,0,.09); }
-.page-dois_sales_report .btn-add-row {
-  border-radius:8px !important;
-  transition:transform .15s ease, box-shadow .15s ease, background .15s ease;
-  box-shadow:0 1px 2px rgba(0,0,0,.08);
-}
-.page-dois_sales_report .btn-add-row:hover { transform:translateY(-1px); box-shadow:0 4px 10px rgba(0,0,0,.16); }
-.page-dois_sales_report .btn-del-row { border-radius:6px !important; transition:background .15s ease, transform .15s ease; }
-.page-dois_sales_report .btn-del-row:hover { transform:scale(1.06); }
-.page-dois_sales_report .sub-row:hover { background:#f4f7fb !important; }
-.page-dois_sales_report .di-inp,
-.page-dois_sales_report .sub-inp,
-.page-dois_sales_report .sr-input,
-.page-dois_sales_report .sr-cashier-bar input {
-  transition:border-color .15s ease, box-shadow .15s ease, background .15s ease;
-}
-.page-dois_sales_report .sub-inp { border-radius:6px !important; }
+
+
+
+
+
+
+
+
+
+
+
 
 /* ------------------------------------------------------------
  *  H — Sales Report   (body.page-h_sales_report)
@@ -457,7 +435,7 @@
      DemicLab-Main, DemicLab-Jaro). Same rules as .page-h_sales_report
      above, just reused via a shared selector list instead of duplicated
      per page. ── */
-.page-dois_sales_report .locked-banner,
+
 .page-stella_sales_report .locked-banner,
 .page-commissary_sales_report .locked-banner,
 .page-pub_express_sales_report .locked-banner,
@@ -469,7 +447,7 @@
   padding:10px 16px; border-radius:8px; margin-bottom:16px;
   font-family:var(--font-m); font-size:.76rem; font-weight:600;
 }
-.page-dois_sales_report input[disabled], .page-dois_sales_report .sr-input[disabled],
+
 .page-stella_sales_report input[disabled], .page-stella_sales_report .sr-input[disabled],
 .page-commissary_sales_report input[disabled], .page-commissary_sales_report .sr-input[disabled],
 .page-pub_express_sales_report input[disabled], .page-pub_express_sales_report .sr-input[disabled],
@@ -477,7 +455,7 @@
 .page-demiclab_sales_report input[disabled], .page-demiclab_sales_report .sr-input[disabled],
 .page-demiclab_jaro_sales_report input[disabled], .page-demiclab_jaro_sales_report .sr-input[disabled] { opacity:.65; cursor:not-allowed !important; }
 
-.page-dois_sales_report .lock-wrap,
+
 .page-stella_sales_report .lock-wrap,
 .page-commissary_sales_report .lock-wrap,
 .page-pub_express_sales_report .lock-wrap,
@@ -485,7 +463,7 @@
 .page-demiclab_sales_report .lock-wrap,
 .page-demiclab_jaro_sales_report .lock-wrap { position:relative; display:inline-block; }
 
-.page-dois_sales_report .btn-lock,
+
 .page-stella_sales_report .btn-lock,
 .page-commissary_sales_report .btn-lock,
 .page-pub_express_sales_report .btn-lock,
@@ -498,7 +476,7 @@
   border:1px solid var(--border); background:#fff; color:var(--text);
   transition:all .15s;
 }
-.page-dois_sales_report .btn-lock:hover,
+
 .page-stella_sales_report .btn-lock:hover,
 .page-commissary_sales_report .btn-lock:hover,
 .page-pub_express_sales_report .btn-lock:hover,
@@ -506,14 +484,14 @@
 .page-demiclab_sales_report .btn-lock:hover,
 .page-demiclab_jaro_sales_report .btn-lock:hover { background:#f8f9fb; }
 
-.page-dois_sales_report .btn-lock.is-locked,
+
 .page-stella_sales_report .btn-lock.is-locked,
 .page-commissary_sales_report .btn-lock.is-locked,
 .page-pub_express_sales_report .btn-lock.is-locked,
 .page-recovery_sales_report .btn-lock.is-locked,
 .page-demiclab_sales_report .btn-lock.is-locked,
 .page-demiclab_jaro_sales_report .btn-lock.is-locked { background:#fff1f2; color:#be123c; border-color:#fecdd3; }
-.page-dois_sales_report .btn-lock.is-locked:hover,
+
 .page-stella_sales_report .btn-lock.is-locked:hover,
 .page-commissary_sales_report .btn-lock.is-locked:hover,
 .page-pub_express_sales_report .btn-lock.is-locked:hover,
@@ -521,7 +499,7 @@
 .page-demiclab_sales_report .btn-lock.is-locked:hover,
 .page-demiclab_jaro_sales_report .btn-lock.is-locked:hover { background:#ffe4e6; }
 
-.page-dois_sales_report .lock-badge-static,
+
 .page-stella_sales_report .lock-badge-static,
 .page-commissary_sales_report .lock-badge-static,
 .page-pub_express_sales_report .lock-badge-static,
@@ -533,7 +511,7 @@
   font-family:var(--font-m); font-size:.78rem; font-weight:700;
   border:1px solid var(--border); background:#f8f9fb; color:var(--subtext);
 }
-.page-dois_sales_report .lock-popover,
+
 .page-stella_sales_report .lock-popover,
 .page-commissary_sales_report .lock-popover,
 .page-pub_express_sales_report .lock-popover,
@@ -544,46 +522,46 @@
   width:280px; background:#fff; border:1px solid var(--border); border-radius:10px;
   box-shadow:0 10px 30px rgba(0,0,0,.14); padding:16px; text-align:left;
 }
-.page-dois_sales_report .lock-popover-title, .page-stella_sales_report .lock-popover-title,
+ .page-stella_sales_report .lock-popover-title,
 .page-commissary_sales_report .lock-popover-title, .page-pub_express_sales_report .lock-popover-title,
 .page-recovery_sales_report .lock-popover-title, .page-demiclab_sales_report .lock-popover-title,
 .page-demiclab_jaro_sales_report .lock-popover-title { font-family:var(--font-m); font-size:.85rem; font-weight:800; color:var(--text); margin-bottom:6px; }
-.page-dois_sales_report .lock-popover-date, .page-stella_sales_report .lock-popover-date,
+ .page-stella_sales_report .lock-popover-date,
 .page-commissary_sales_report .lock-popover-date, .page-pub_express_sales_report .lock-popover-date,
 .page-recovery_sales_report .lock-popover-date, .page-demiclab_sales_report .lock-popover-date,
 .page-demiclab_jaro_sales_report .lock-popover-date { font-family:var(--font-m); font-size:.8rem; font-weight:700; color:var(--accent); margin-bottom:8px; }
-.page-dois_sales_report .lock-popover-desc, .page-stella_sales_report .lock-popover-desc,
+ .page-stella_sales_report .lock-popover-desc,
 .page-commissary_sales_report .lock-popover-desc, .page-pub_express_sales_report .lock-popover-desc,
 .page-recovery_sales_report .lock-popover-desc, .page-demiclab_sales_report .lock-popover-desc,
 .page-demiclab_jaro_sales_report .lock-popover-desc { font-family:var(--font-h); font-size:.75rem; color:var(--subtext); line-height:1.45; margin-bottom:14px; }
-.page-dois_sales_report .lock-popover-actions, .page-stella_sales_report .lock-popover-actions,
+ .page-stella_sales_report .lock-popover-actions,
 .page-commissary_sales_report .lock-popover-actions, .page-pub_express_sales_report .lock-popover-actions,
 .page-recovery_sales_report .lock-popover-actions, .page-demiclab_sales_report .lock-popover-actions,
 .page-demiclab_jaro_sales_report .lock-popover-actions { display:flex; justify-content:flex-end; gap:8px; }
-.page-dois_sales_report .lock-popover-actions button, .page-stella_sales_report .lock-popover-actions button,
+ .page-stella_sales_report .lock-popover-actions button,
 .page-commissary_sales_report .lock-popover-actions button, .page-pub_express_sales_report .lock-popover-actions button,
 .page-recovery_sales_report .lock-popover-actions button, .page-demiclab_sales_report .lock-popover-actions button,
 .page-demiclab_jaro_sales_report .lock-popover-actions button {
   padding:7px 14px; border-radius:6px; font-family:var(--font-m); font-size:.72rem; font-weight:700;
   cursor:pointer; border:1px solid var(--border); background:#fff; color:var(--text);
 }
-.page-dois_sales_report .lock-popover-actions .btn-confirm, .page-stella_sales_report .lock-popover-actions .btn-confirm,
+ .page-stella_sales_report .lock-popover-actions .btn-confirm,
 .page-commissary_sales_report .lock-popover-actions .btn-confirm, .page-pub_express_sales_report .lock-popover-actions .btn-confirm,
 .page-recovery_sales_report .lock-popover-actions .btn-confirm, .page-demiclab_sales_report .lock-popover-actions .btn-confirm,
 .page-demiclab_jaro_sales_report .lock-popover-actions .btn-confirm { background:#be123c; border-color:#be123c; color:#fff; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm:hover, .page-stella_sales_report .lock-popover-actions .btn-confirm:hover,
+ .page-stella_sales_report .lock-popover-actions .btn-confirm:hover,
 .page-commissary_sales_report .lock-popover-actions .btn-confirm:hover, .page-pub_express_sales_report .lock-popover-actions .btn-confirm:hover,
 .page-recovery_sales_report .lock-popover-actions .btn-confirm:hover, .page-demiclab_sales_report .lock-popover-actions .btn-confirm:hover,
 .page-demiclab_jaro_sales_report .lock-popover-actions .btn-confirm:hover { background:#9f1239; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm.unlock, .page-stella_sales_report .lock-popover-actions .btn-confirm.unlock,
+ .page-stella_sales_report .lock-popover-actions .btn-confirm.unlock,
 .page-commissary_sales_report .lock-popover-actions .btn-confirm.unlock, .page-pub_express_sales_report .lock-popover-actions .btn-confirm.unlock,
 .page-recovery_sales_report .lock-popover-actions .btn-confirm.unlock, .page-demiclab_sales_report .lock-popover-actions .btn-confirm.unlock,
 .page-demiclab_jaro_sales_report .lock-popover-actions .btn-confirm.unlock { background:#0f7b5c; border-color:#0f7b5c; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm.unlock:hover, .page-stella_sales_report .lock-popover-actions .btn-confirm.unlock:hover,
+ .page-stella_sales_report .lock-popover-actions .btn-confirm.unlock:hover,
 .page-commissary_sales_report .lock-popover-actions .btn-confirm.unlock:hover, .page-pub_express_sales_report .lock-popover-actions .btn-confirm.unlock:hover,
 .page-recovery_sales_report .lock-popover-actions .btn-confirm.unlock:hover, .page-demiclab_sales_report .lock-popover-actions .btn-confirm.unlock:hover,
 .page-demiclab_jaro_sales_report .lock-popover-actions .btn-confirm.unlock:hover { background:#0b5f47; }
-.page-dois_sales_report .lock-popover-actions .btn-cancel:hover, .page-stella_sales_report .lock-popover-actions .btn-cancel:hover,
+ .page-stella_sales_report .lock-popover-actions .btn-cancel:hover,
 .page-commissary_sales_report .lock-popover-actions .btn-cancel:hover, .page-pub_express_sales_report .lock-popover-actions .btn-cancel:hover,
 .page-recovery_sales_report .lock-popover-actions .btn-cancel:hover, .page-demiclab_sales_report .lock-popover-actions .btn-cancel:hover,
 .page-demiclab_jaro_sales_report .lock-popover-actions .btn-cancel:hover { background:#f8f9fb; }
@@ -1494,10 +1472,7 @@
    hover — the old solid red squares made every row look like it had
    an error */
 .page-stella_sales_report .btn-del-row,
-.page-h_sales_report      .btn-del-row,
-.page-dois_sales_report   .btn-del-row,
-.page-dois_sales_report   .btn-del-sub,
-.page-dois_sales_report   .btn-del-di {
+.page-h_sales_report      .btn-del-row{
   background:#f1f2f5 !important; color:#8a8f9a !important;
   border-radius:50% !important; width:20px; height:20px;
   display:inline-flex; align-items:center; justify-content:center;
@@ -1505,10 +1480,7 @@
   transition:background .15s ease, color .15s ease, transform .15s ease;
 }
 .page-stella_sales_report .btn-del-row:hover,
-.page-h_sales_report      .btn-del-row:hover,
-.page-dois_sales_report   .btn-del-row:hover,
-.page-dois_sales_report   .btn-del-sub:hover,
-.page-dois_sales_report   .btn-del-di:hover {
+.page-h_sales_report      .btn-del-row:hover{
   background:#fee2e2 !important; color:#b91c1c !important; transform:scale(1.08);
 }
 
@@ -1532,33 +1504,26 @@
 
 /* ── Dois: recolor the clashing bright orange / hot pink / purple
    set to the same coordinated jewel-tone family used above ── */
-.page-dois_sales_report .sub-col-title.orange  { background:#8a5a20; }
-.page-dois_sales_report .sub-col-title.pink    { background:#8a3a52; }
-.page-dois_sales_report .sub-col-title.appigo  { background:#5b3a73; }
-.page-dois_sales_report .sub-col-title.green   { background:#1f6b47; }
-.page-dois_sales_report .sub-col-title.gcred   { background:#7a2233; }
-.page-dois_sales_report .sub-col-title.gccard  { background:#1f6b6b; }
-.page-dois_sales_report .di-table th           { background:#7a2233; border-color:#4a1020; }
-.page-dois_sales_report .sr-row.orange-hdr     { background:#34406b; }
-.page-dois_sales_report .sr-row.orange-sub     { background:#4a5a85; }
-.page-dois_sales_report .sub-col-title,
-.page-dois_sales_report .dinein-title {
-  padding:9px 12px; letter-spacing:.07em;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(0,0,0,.08);
-}
-.page-dois_sales_report .sub-col { border-right:1px solid #e9ebef; }
-.page-dois_sales_report .sub-col-hdr { background:#f3f4f7; border-bottom:1px solid #dde0e6; }
-.page-dois_sales_report .sub-col-hdr span { border-right:1px solid #dde0e6; color:#5a6070; }
-.page-dois_sales_report .btn-add-sub,
-.page-dois_sales_report .btn-add-di { background:#1f6b47; letter-spacing:.02em; }
-.page-dois_sales_report .btn-add-sub:hover,
-.page-dois_sales_report .btn-add-di:hover { background:#164f34; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── Sales Reports (all branches): hide number-input spinner arrows ── */
 .page-commissary_sales_report input[type=number],
 .page-demiclab_sales_report input[type=number],
 .page-demiclab_jaro_sales_report input[type=number],
-.page-dois_sales_report input[type=number],
 .page-h_sales_report input[type=number],
 .page-h_carwash_sales_report input[type=number],
 .page-pub_express_sales_report input[type=number],
@@ -1572,8 +1537,6 @@
 .page-demiclab_sales_report input[type=number]::-webkit-inner-spin-button,
 .page-demiclab_jaro_sales_report input[type=number]::-webkit-outer-spin-button,
 .page-demiclab_jaro_sales_report input[type=number]::-webkit-inner-spin-button,
-.page-dois_sales_report input[type=number]::-webkit-outer-spin-button,
-.page-dois_sales_report input[type=number]::-webkit-inner-spin-button,
 .page-h_sales_report input[type=number]::-webkit-outer-spin-button,
 .page-h_sales_report input[type=number]::-webkit-inner-spin-button,
 .page-h_carwash_sales_report input[type=number]::-webkit-outer-spin-button,
@@ -1825,84 +1788,69 @@ body.page-h_sales_report .sr-row.short .sr-note { color:#ffecec !important; }
 
 /* ── Dois (orange) ── */
 
-body.page-dois_sales_report {
-  --sr-main:#c05621;   /* headers, title bars, Add buttons          */
-  --sr-dark:#9c4221;   /* borders on the main colour                */
-  --sr-mid:#dd6b20;     /* sub-header cells                          */
-  --sr-tint:#feebc8;   /* light fills (column headers, input wells) */
-  --sr-tint2:#fcd9a0; /* totals rows / Net Sales                   */
-  --sr-pale:#fffaf0;   /* palest fill                               */
-  --sr-line:#f6c07a;   /* soft grid lines                           */
-  --sr-ink:#7b341e;     /* dark text on light fills                  */
-}
+
 
 /* Layout: Summary Report in the LEFT column, report on the right */
-body.page-dois_sales_report .sr-split { display:flex; gap:22px; align-items:flex-start; }
-body.page-dois_sales_report .sr-split .sr-main { order:1; flex:1 1 0; min-width:0; }
-body.page-dois_sales_report .sr-split .sr-wrap {
-  order:-1; flex:0 0 440px; width:440px; max-width:440px; margin:0;
-  position:sticky; top:8px; height:calc(100vh - 72px); align-self:flex-start;
-  border-radius:var(--radius);
-}
-body.page-dois_sales_report .sr-split .sr-card { height:100%; display:flex; flex-direction:column; overflow-x:hidden; overflow-y:auto; }
-body.page-dois_sales_report .sr-split .sr-title-row { flex:0 0 auto; padding:0; height:clamp(26px,5vh,48px); display:flex; align-items:center; justify-content:center; }
-body.page-dois_sales_report .sr-split .sr-title-row .sr-main-title { font-size:clamp(.7rem,2.2vh,1.05rem); }
-body.page-dois_sales_report .sr-split .sr-row { flex:1 1 0; min-height:24px; padding:0 12px; gap:8px; border-bottom:0; overflow:hidden; }
-body.page-dois_sales_report .sr-split .sr-label { font-size:clamp(.5rem,1.5vh,.8rem); line-height:1.15; padding-right:6px; }
-body.page-dois_sales_report .sr-split .sr-label span { font-size:clamp(.4rem,1.05vh,.62rem) !important; }
-body.page-dois_sales_report .sr-split .sr-value-wrap { width:clamp(80px,9vw,128px); align-self:stretch; display:flex; align-items:center; }
-body.page-dois_sales_report .sr-split .sr-input { padding:0 8px; line-height:1; font-size:clamp(.55rem,1.8vh,.95rem) !important; }
-body.page-dois_sales_report .sr-split .sr-value-wrap .sr-input { height:80%; max-height:36px; min-height:14px; }
-body.page-dois_sales_report .sr-split .sr-input.readout { font-size:clamp(.55rem,1.9vh,1rem) !important; }
-body.page-dois_sales_report .sr-split .sr-note { font-size:clamp(.4rem,1.05vh,.62rem); }
-body.page-dois_sales_report .sr-split .sr-row.coh .sr-label span { display:none; }
-@media (max-height:900px) { body.page-dois_sales_report .sr-split .sr-label span { display:none; } }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@media (max-height:900px) {  }
 @media (max-width:1100px) {
-  body.page-dois_sales_report .sr-split { flex-direction:column; }
-  body.page-dois_sales_report .sr-split .sr-wrap { order:0; flex:none; width:100%; max-width:none; position:static; height:auto; }
-  body.page-dois_sales_report .sr-split .sr-main { order:1; width:100%; }
-  body.page-dois_sales_report .sr-split .sr-card { height:auto; overflow:hidden; }
-  body.page-dois_sales_report .sr-split .sr-row { flex:none; min-height:40px; }
-  body.page-dois_sales_report .sr-split .sr-label span { display:inline; }
+  
+  
+  
+  
+  
+  
 }
 
 /* Theme: one single colour everywhere (like Stella) */
-body.page-dois_sales_report .sr-header-card { background:var(--sr-main); }
-body.page-dois_sales_report .sr-section-title, body.page-dois_sales_report .sr-section-title.dark-red, body.page-dois_sales_report .sr-section-title.dark-green,
-body.page-dois_sales_report .sub-col:nth-child(n) .sub-col-title, body.page-dois_sales_report .sub-col-title,
-body.page-dois_sales_report .sr-title-row, body.page-dois_sales_report .btn-add-row { background:var(--sr-main) !important; color:#fff; }
-body.page-dois_sales_report .btn-add-row:hover { background:var(--sr-dark) !important; }
-body.page-dois_sales_report .di-table th { background:var(--sr-main); border-color:var(--sr-dark); }
-body.page-dois_sales_report .di-table th.sub, body.page-dois_sales_report .di-table th.sub2 { background:var(--sr-mid); }
-body.page-dois_sales_report .di-table tfoot td { background:var(--sr-tint2); border-color:var(--sr-line); color:var(--sr-ink); }
-body.page-dois_sales_report .di-table tfoot td.total-label, body.page-dois_sales_report .di-table tfoot td.grand-total, body.page-dois_sales_report .di-table tfoot td.lbl, body.page-dois_sales_report .di-table tfoot td.grand { background:var(--sr-main); border-color:var(--sr-dark); color:#fff; }
-body.page-dois_sales_report .sub-col-hdr { background:var(--sr-tint); border-bottom-color:var(--sr-line); }
-body.page-dois_sales_report .sub-col-hdr span { border-right-color:var(--sr-line); color:var(--sr-ink); }
-body.page-dois_sales_report .sub-footer { background:var(--sr-tint2); border-top-color:var(--sr-line); color:var(--sr-ink); }
-body.page-dois_sales_report .sub-footer span { border-right-color:var(--sr-line); }
-body.page-dois_sales_report .sub-inp:focus, body.page-dois_sales_report .di-inp:focus { background:var(--sr-pale); border-color:var(--sr-mid); box-shadow:0 0 0 2px rgba(192,86,33,.15); }
-body.page-dois_sales_report .sr-input:focus, body.page-dois_sales_report .sr-cashier-bar input:focus { border-color:var(--sr-main); box-shadow:0 0 0 3px rgba(192,86,33,.12); }
-body.page-dois_sales_report .lock-popover-date { color:var(--sr-main); }
-body.page-dois_sales_report .sr-row.for-row { background:var(--sr-pale); }
-body.page-dois_sales_report .sr-row.for-row .sr-label { color:var(--sr-ink); font-weight:800; }
-body.page-dois_sales_report .sr-row.green { background:var(--sr-main); }
-body.page-dois_sales_report .sr-row.gray-hdr { background:var(--sr-tint); }
-body.page-dois_sales_report .sr-row.gray-hdr .sr-label { color:var(--sr-ink); }
-body.page-dois_sales_report .sr-row.orange-hdr, body.page-dois_sales_report .sr-row.orange-sub { background:var(--sr-tint); }
-body.page-dois_sales_report .sr-row.pink-val { background:var(--sr-pale); }
-body.page-dois_sales_report .sr-row.pink-val .sr-label { color:var(--sr-ink); }
-body.page-dois_sales_report .sr-row.pink-val .sr-value-wrap input { background:var(--sr-tint); border-color:var(--sr-line); }
-body.page-dois_sales_report .sr-row.net { background:var(--sr-tint2); }
-body.page-dois_sales_report .sr-row.net .sr-label, body.page-dois_sales_report .sr-row.net .sr-input.readout { color:var(--sr-ink); }
-body.page-dois_sales_report .sr-row.coh, body.page-dois_sales_report .sr-row.short { background:var(--sr-main); }
-body.page-dois_sales_report .sr-row .sr-input.readout { background:#fff; }
-body.page-dois_sales_report .sr-row.short .sr-input.readout { color:#000; -webkit-text-fill-color:#000; opacity:1; font-weight:900; }
-body.page-dois_sales_report .sr-note { color:var(--sr-dark); }
-body.page-dois_sales_report .sr-row.green .sr-note, body.page-dois_sales_report .sr-row.coh .sr-note, body.page-dois_sales_report .sr-row.short .sr-note { color:#fff !important; opacity:.9; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 @media (max-width:1500px) and (min-width:1101px) {
-  body.page-dois_sales_report .sub-grid, body.page-dois_sales_report .sub-grid.three-col, body.page-dois_sales_report .sub-grid.four-col { grid-template-columns:repeat(2,1fr); }
-  body.page-dois_sales_report .sub-col:nth-child(2n) { border-right:none; }
+  
+  
 }
 
 /* ── Recovery (light brown) ── */
@@ -2091,7 +2039,7 @@ body.page-pub_express_sales_report .sr-note.dark { color:var(--sr-dark); }
 body.page-pub_express_sales_report .sr-row.green .sr-note, body.page-pub_express_sales_report .sr-row.coh-row .sr-note, body.page-pub_express_sales_report .sr-row.short-row .sr-note { color:#fff !important; opacity:.9; }
 
 /* Dois: Gross Sales formula hint is too long for the left column (Stella hides it too) */
-body.page-dois_sales_report .sr-split .sr-card > .sr-row:nth-child(3) .sr-label span { display:none; }
+
 
 /* >>> STELLA PAGES (generated block) >>> */
 

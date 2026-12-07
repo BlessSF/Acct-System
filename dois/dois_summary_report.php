@@ -291,7 +291,7 @@ $SALES_MAP = [
     'bank_transfer'         => 'bank_transfer_cheque',
     'discounted'            => 'discount',
     'personal'              => 'personal_withdrawal',
-    'payroll'               => 'gift_card',
+    'payroll'               => 'ca_payroll',
     'service_charge_pos'    => 'service_charge',
     'service_charge_depo'   => 'service_charge',
     'pcf'                   => 'pcf_expenses',
@@ -331,185 +331,44 @@ $pageTitle  = 'Dois Summary Report';
 $activePage = 'dois_summary';
 include '../layout.php';
 ?>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
 
-<style>
-.page-content { padding: 20px 24px !important; overflow-x: hidden; }
 
-/* ── Scroll container ── */
-.sr-outer {
-  width: 100%; overflow-x: auto; overflow-y: visible;
-  border-radius: var(--radius); border: 1px solid var(--border);
-  background: var(--surface); scrollbar-width: thin;
-  scrollbar-color: #c1c7d0 #f1f3f5;
-  box-shadow: 0 1px 4px rgba(0,0,0,.06);
-}
-.sr-outer::-webkit-scrollbar { height: 8px; }
-.sr-outer::-webkit-scrollbar-track { background: #f1f3f5; }
-.sr-outer::-webkit-scrollbar-thumb { background: #c1c7d0; border-radius: 4px; }
-.sr-outer::-webkit-scrollbar-thumb:hover { background: #9aa3af; }
-
-/* ── Table ── */
-.sr-table { border-collapse: collapse; width: max-content; font-size: .69rem; table-layout: fixed; }
-.sr-table thead th {
-  background: #f4f5f7; color: #4b5563;
-  font-family: var(--font-m); font-size: .52rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .06em;
-  padding: 9px 6px; border: 1px solid #e3e6ea;
-  white-space: nowrap; text-align: center;
-  position: sticky; top: 0; z-index: 20;
-}
-.sr-table thead tr.grp-row th {
-  font-size: .5rem; padding: 4px 6px;
-  background: #ebedf0; letter-spacing: .05em; color: #374151;
-}
-
-/* ── Sticky date + action columns ── */
-.th-date {
-  position: sticky !important; left: 0; z-index: 30 !important;
-  width: 88px; min-width: 88px;
-  background: #ebedf0 !important; color: var(--accent) !important;
-  box-shadow: 2px 0 5px rgba(0,0,0,.07);
-}
-.th-act {
-  position: sticky !important; right: 0; z-index: 30 !important;
-  width: 66px; min-width: 66px;
-  background: #ebedf0 !important; box-shadow: -2px 0 5px rgba(0,0,0,.07);
-}
-.td-date {
-  position: sticky; left: 0; z-index: 5;
-  background: #f8f9fb !important; box-shadow: 2px 0 5px rgba(0,0,0,.06);
-  font-family: var(--font-m); font-size: .69rem;
-  color: var(--accent); font-weight: 600;
-  text-align: center; padding: 0 6px;
-  white-space: nowrap; width: 88px; min-width: 88px;
-}
-.td-act {
-  position: sticky; right: 0; z-index: 5;
-  background: #f8f9fb !important; box-shadow: -2px 0 5px rgba(0,0,0,.06);
-  text-align: center; padding: 3px 5px;
-  width: 66px; min-width: 66px;
-}
-
-/* ── Column colours ── */
-.g-income { background: #f0fdf4 !important; }
-.g-deduct { background: #fff7f7 !important; }
-.g-calc   { background: #eff6ff !important; }
-.g-lech   { background: #fefce8 !important; }
-.g-text   { background: #faf5ff !important; }
-
-/* ── Column widths ── */
-.col-num  { width: 90px; min-width: 90px; }
-.col-txt  { width: 160px; min-width: 160px; }
-
-/* ── Body rows ── */
-.sr-table tbody tr { border-bottom: 1px solid #e8eaed; transition: background .1s; }
-.sr-table tbody tr:hover td { filter: brightness(.97); }
-.sr-table td { border: 1px solid #e8eaed; padding: 0; vertical-align: middle; }
-
-/* ── Inputs ── */
-.sri {
-  width: 100%; padding: 6px;
-  background: transparent; border: none; outline: none;
-  color: #1a1d23; font-family: var(--font-m); font-size: .69rem;
-  text-align: right; display: block; box-sizing: border-box;
-}
-.sri:focus { background: rgba(15,123,92,.07); outline: 1px solid rgba(15,123,92,.4); }
-.sri.calc  { color: #1d4ed8; background: rgba(37,99,235,.05); cursor: default; font-weight: 600; }
-.sri.txt   { text-align: left; font-family: var(--font-h); font-size: .69rem; }
-.sri.neg   { color: #be123c !important; font-weight: 600; }
-/* Remove number input spinner arrows completely */
-.sri::-webkit-outer-spin-button,
-.sri::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.sri[type="number"] { -moz-appearance: textfield; appearance: textfield; }
-
-/* ── Save button ── */
-.bsr {
-  padding: 4px 8px; font-size: .6rem;
-  font-family: var(--font-m); font-weight: 700;
-  background: #f0fdf4; color: #15803d;
-  border: 1px solid #bbf7d0; border-radius: 5px;
-  cursor: pointer; white-space: nowrap;
-  transition: all .13s; letter-spacing: .02em; width: 56px;
-}
-.bsr:hover  { background: #dcfce7; border-color: #86efac; }
-.bsr.saving { opacity: .5; pointer-events: none; }
-.bsr.ok     { background: #dcfce7; color: #15803d; border-color: #86efac; }
-.bsr.err    { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
-
-/* ── Totals row ── */
-.sr-table tfoot td {
-  padding: 8px 6px; font-family: var(--font-m); font-size: .69rem; font-weight: 700;
-  text-align: right; border: 1px solid #d1d5db;
-  background: #f0f2f5; color: #1a1d23;
-}
-.sr-table tfoot td.tfl {
-  text-align: center; color: var(--accent);
-  font-size: .6rem; text-transform: uppercase; letter-spacing: .06em;
-}
-
-/* ── Status dot ── */
-.sdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 4px; vertical-align: middle; }
-.sdot.ok   { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
-.sdot.new  { background: #f59e0b; }
-.sdot.auto { background: #3b82f6; box-shadow: 0 0 4px #3b82f6; }
-
-/* ── Toast ── */
-.toast { position: fixed; top: 68px; right: 22px; z-index: 9999; max-width: 320px; animation: fadeSlideDown .3s ease; }
-
-/* ── Legend ── */
-.sr-leg {
-  display: flex; gap: 12px; flex-wrap: wrap;
-  font-family: var(--font-m); font-size: .62rem; color: var(--subtext);
-  margin-bottom: 10px; align-items: center;
-}
-.sr-leg span { display: flex; align-items: center; gap: 5px; }
-.ld { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
-
-/* ── Controls ── */
-.sr-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
-
-/* ── Scroll hint ── */
-.scroll-hint {
-  font-family: var(--font-m); font-size: .62rem; color: var(--subtext);
-  text-align: center; padding: 6px 12px; border-bottom: 1px solid var(--border);
-  background: #f8f9fb;
-}
-</style>
 
 <!-- Header -->
 <div class="section-header">
   <div>
-    <div class="section-title" style="color:#1a1d23">Dois <span style="color:var(--accent)">Summary Report</span></div>
+    <div class="section-title dx-1">Dois <span class="dx-2">Summary Report</span></div>
     <div class="section-subtitle">Daily spreadsheet entry · each row has its own Save button · Save All saves every row</div>
   </div>
 </div>
 
 <!-- Controls -->
 <form method="GET" class="sr-controls">
-  <div style="font-family:var(--font-m);font-size:.76rem;color:var(--accent);padding:7px 13px;background:var(--accent-dim);border-radius:8px;border:1px solid rgba(34,211,165,.2)">
+  <div class="dx-3">
     📍 Dois
   </div>
-  <select name="month" class="form-control" style="max-width:130px" onchange="this.form.submit()">
+  <select name="month" class="form-control dx-4" onchange="this.form.submit()">
     <?php for ($m = 1; $m <= 12; $m++): ?>
     <option value="<?=$m?>" <?=$fMonth===$m?'selected':''?>><?=$monthNames[$m]?></option>
     <?php endfor; ?>
   </select>
-  <select name="year" class="form-control" style="max-width:100px" onchange="this.form.submit()">
+  <select name="year" class="form-control dx-5" onchange="this.form.submit()">
     <?php for ($y = 2050; $y >= 2023; $y--): ?>
     <option value="<?=$y?>" <?=$fYear==$y?'selected':''?>><?=$y?></option>
     <?php endfor; ?>
   </select>
   
   <button type="button" class="btn btn-primary btn-sm" onclick="saveAll()">💾 Save All</button>
-  <a href="#" class="btn btn-ghost btn-sm" style="color:var(--accent3);border-color:rgba(251,191,36,.25);background:rgba(251,191,36,.06)" onclick="downloadCSV(event)">⬇ Download CSV</a>
+  <a href="#" class="btn btn-ghost btn-sm dx-6" onclick="downloadCSV(event)">⬇ Download CSV</a>
 </form>
 
 <!-- Legend -->
 <div class="sr-leg">
-  <span><span class="ld" style="background:#bbf7d0;border:1px solid #86efac"></span>Income</span>
-  <span><span class="ld" style="background:#fecaca;border:1px solid #fca5a5"></span>Deductions</span>
-  <span><span class="ld" style="background:#bfdbfe;border:1px solid #93c5fd"></span>Auto-calculated</span>
-  <span style="margin-left:8px"><span class="sdot ok"></span> Saved &nbsp;<span class="sdot new"></span> Unsaved</span>
+  <span><span class="ld dx-7"></span>Income</span>
+  <span><span class="ld dx-8"></span>Deductions</span>
+  <span><span class="ld dx-9"></span>Auto-calculated</span>
+  <span class="dx-10"><span class="sdot ok"></span> Saved &nbsp;<span class="sdot new"></span> Unsaved</span>
 </div>
 
 <!-- Spreadsheet -->
@@ -646,7 +505,7 @@ include '../layout.php';
   ?>
   <tr id="<?=$rid?>" data-date="<?=$ds?>" data-saved="<?=$saved?1:0?>" data-fromsr="<?=$hasSR?1:0?>" data-touched="0">
     <td class="td-date">
-      <?=$dayN?>-<?=date('M',strtotime($ds))?> <small style="color:var(--subtext);font-size:.6rem"><?=$dayNm?></small>
+      <?=$dayN?>-<?=date('M',strtotime($ds))?> <small class="dx-11"><?=$dayNm?></small>
       <span class="sdot <?=$saved?'ok':($fromSR?'auto':'new')?>" id="dot_<?=$rid?>" title="<?=$fromSR?'Auto-filled from Sales Report — click Save to lock in':''?>"></span>
     </td>
 
@@ -719,57 +578,55 @@ include '../layout.php';
 </table>
 </div>
 
-<div style="display:flex;justify-content:flex-end;margin-top:12px;gap:10px">
+<div class="dx-12">
   <button class="btn btn-primary" onclick="saveAll()">💾 Save All Rows</button>
 </div>
 
 <!-- ── TARGET SALES SUMMARY PANEL ── -->
-<div class="card" style="margin-top:20px;border-top:2px solid var(--accent3);overflow:hidden">
-  <div style="padding:12px 20px;background:#fffbeb;border-bottom:1px solid var(--border)">
-    <div style="font-family:var(--font-m);font-size:.6rem;text-transform:uppercase;letter-spacing:.1em;color:var(--subtext)">Dois — Monthly Performance</div>
+<div class="card dx-13">
+  <div class="dx-14">
+    <div class="dx-15">Dois — Monthly Performance</div>
   </div>
-  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0">
+  <div class="dx-16">
 
     <!-- TARGET SALES (inputable) -->
-    <div style="padding:16px 20px;border-right:1px solid var(--border)">
-      <div style="font-family:var(--font-m);font-size:.58rem;text-transform:uppercase;letter-spacing:.09em;color:var(--subtext);margin-bottom:8px">Target Sales</div>
-      <input id="doisQuotaInput" type="number" step="0.01" min="0"
+    <div class="dx-17">
+      <div class="dx-18">Target Sales</div>
+      <input class="dx-19 dx-quota-in" id="doisQuotaInput" type="number" step="0.01" min="0"
         value="<?= $savedQuota > 0 ? number_format($savedQuota,2,'.','') : '' ?>"
         placeholder="0.00"
-        style="background:#fff;border:1px solid #d1d5db;border-radius:7px;color:#1a1d23;font-family:var(--font-m);font-size:.88rem;font-weight:700;padding:6px 10px;width:100%;outline:none;transition:border-color .15s"
+       
         oninput="recalcDoisSummary()"
-        onfocus="this.style.borderColor='#0f7b5c';this.style.boxShadow='0 0 0 3px rgba(15,123,92,.1)'"
-        onblur="this.style.borderColor='#d1d5db';this.style.boxShadow='none';saveDoisQuota()">
-      <div style="font-family:var(--font-m);font-size:.62rem;color:var(--subtext);margin-top:4px">Input target amount</div>
+        
+        onblur="saveDoisQuota()">
+      <div class="dx-20">Input target amount</div>
     </div>
 
     <!-- SALES PERCENTAGE -->
-    <div style="padding:16px 20px;border-right:1px solid var(--border);background:#eff6ff">
-      <div style="font-family:var(--font-m);font-size:.58rem;text-transform:uppercase;letter-spacing:.09em;color:var(--subtext);margin-bottom:8px">Sales Percentage</div>
-      <div id="doisSalesPct" style="font-size:1.4rem;font-weight:800;color:#2563eb;font-family:var(--font-m)">—</div>
-      <div style="font-family:var(--font-m);font-size:.62rem;color:var(--subtext);margin-top:4px">Total Gross Sales ÷ Target</div>
+    <div class="dx-21">
+      <div class="dx-18">Sales Percentage</div>
+      <div class="dx-22" id="doisSalesPct">—</div>
+      <div class="dx-20">Total Gross Sales ÷ Target</div>
     </div>
 
     <!-- NEEDED SALES TO REACH TARGET -->
-    <div style="padding:16px 20px;border-right:1px solid var(--border);background:#fffbeb">
-      <div style="font-family:var(--font-m);font-size:.58rem;text-transform:uppercase;letter-spacing:.09em;color:var(--subtext);margin-bottom:8px">Needed Sales to Reach Target</div>
-      <div id="doisNeeded" style="font-size:1.25rem;font-weight:800;color:#b45309;font-family:var(--font-m)">—</div>
-      <div style="font-family:var(--font-m);font-size:.62rem;color:var(--subtext);margin-top:4px">Target − Total Gross Sales</div>
+    <div class="dx-23">
+      <div class="dx-18">Needed Sales to Reach Target</div>
+      <div class="dx-24" id="doisNeeded">—</div>
+      <div class="dx-20">Target − Total Gross Sales</div>
     </div>
 
     <!-- DAILY SALES QUOTA -->
-    <div style="padding:16px 20px;background:#f0fdf4">
-      <div style="font-family:var(--font-m);font-size:.58rem;text-transform:uppercase;letter-spacing:.09em;color:var(--subtext);margin-bottom:8px">Daily Sales Quota</div>
-      <div id="doisDailyQuota" style="font-size:1.25rem;font-weight:800;color:#0f7b5c;font-family:var(--font-m)">—</div>
-      <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
-        <span style="font-family:var(--font-m);font-size:.62rem;color:var(--subtext);white-space:nowrap">÷ days:</span>
-        <input id="doisDaysInput" type="number" min="1" step="1"
+    <div class="dx-25">
+      <div class="dx-18">Daily Sales Quota</div>
+      <div class="dx-26" id="doisDailyQuota">—</div>
+      <div class="dx-27">
+        <span class="dx-28">÷ days:</span>
+        <input class="dx-29 dx-quota-in" id="doisDaysInput" type="number" min="1" step="1"
           value="1"
-          style="width:60px;background:#fff;border:1px solid #d1d5db;border-radius:6px;color:#1a1d23;font-family:var(--font-m);font-size:.82rem;font-weight:700;padding:4px 8px;outline:none;transition:border-color .15s"
-          oninput="recalcDoisSummary()"
-          onfocus="this.style.borderColor='#0f7b5c'"
-          onblur="this.style.borderColor='#d1d5db'">
-        <span style="font-family:var(--font-m);font-size:.58rem;color:var(--subtext)">update daily</span>
+         
+          oninput="recalcDoisSummary()">
+        <span class="dx-30">update daily</span>
       </div>
     </div>
 

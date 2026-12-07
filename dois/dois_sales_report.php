@@ -1,9 +1,9 @@
 <?php
 // ============================================================
-//  dois_sales_report.php — Dois Branch Daily Sales Report (same layout & formulas as Stella)
-//  DINE IN detail rows + sub-section detail rows (Marketing
-//  Pullout, GRAB, Expenses, Late Payment, Advance Payment,
-//  GC Sponsorship, GC Sold) — totals feed Net Sales / Short/Over
+//  dois_sales_report.php — Dois Branch Daily Sales Report
+//  Layout follows the Dois Excel daily sheet (Grab, Deposit, Late
+//  Payment, Unpaid Med, Paid Med, Advance Paid, Marketing Pullout,
+//  Sold Gift Cert, Availed GC, Dine-in) in the new Stella design.
 // ============================================================
 require_once '../config.php';
 require_once '../auth.php';
@@ -59,18 +59,16 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_sales_report` (
     UNIQUE KEY `uniq_store_date` (`store_name`,`report_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
+
+foreach (['paid_med_card','advance_paid_appigo','cash_out_interest','gift_cert_sold_tips','pos_z_reading','cash_replenishment',
+          'ca_payroll','z_reading_gross','paid_med','advance_paid','gc_sold','gc_availed','personal_withdrawal'] as $col) {
+    try { $pdo->exec("ALTER TABLE `dois_sales_report` ADD COLUMN `$col` decimal(12,2) NOT NULL DEFAULT 0.00"); }
+    catch (Throwable $ignored) {}
+}
 try { $pdo->exec("ALTER TABLE `dois_sales_report` ADD COLUMN `cashier_name` varchar(150) DEFAULT NULL"); }
 catch (Throwable $ignored) {}
-foreach (['paid_med','advance_paid','gc_sold','gc_availed','personal_withdrawal'] as $col) {
-    try { $pdo->exec("ALTER TABLE `dois_sales_report` ADD COLUMN `$col` decimal(12,2) NOT NULL DEFAULT 0.00"); }
-    catch (Throwable $ignored) {}
-}
-
-// Stella-style fields (the Sales Report now uses the same layout/formulas as Stella)
-foreach (['pos_z_reading','paid_med_card','advance_paid_appigo','cash_out_interest','gift_cert_sold_tips'] as $col) {
-    try { $pdo->exec("ALTER TABLE `dois_sales_report` ADD COLUMN `$col` decimal(12,2) NOT NULL DEFAULT 0.00"); }
-    catch (Throwable $ignored) {}
-}
+try { $pdo->exec("ALTER TABLE `dois_sales_report` ADD COLUMN `remarks` text DEFAULT NULL"); }
+catch (Throwable $ignored) {}
 
 // ── DINE IN detail rows table ──────────────────────────────
 $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_dinein_rows` (
@@ -90,7 +88,7 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_dinein_rows` (
     PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
-// Add the columns the Stella-style Dine In rows use (safe to run repeatedly)
+// Migrate new column onto dine-in rows table safely (ignore if already exists)
 foreach (['gift_card','cancelled_transactions'] as $col) {
     try { $pdo->exec("ALTER TABLE `dois_dinein_rows` ADD COLUMN `$col` decimal(12,2) DEFAULT 0.00"); }
     catch (Throwable $ignored) {}
@@ -110,6 +108,24 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_sales_detail_rows` (
     `sort_order`    int(4) DEFAULT 0,
     PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+// ── One-time move: Unpaid Med/Corp. (CREDIT) used to live inside the Dine In table.
+//    It is now its own box (section 'unpaid_med'), so copy any old Dine In unpaid entries
+//    across (only for dates that have no 'unpaid_med' rows yet) and clear the old columns. ──
+try {
+    $old = $pdo->query("SELECT d.report_date, d.unpaid_credit_name, d.unpaid_credit_amount, d.sort_order
+        FROM dois_dinein_rows d
+        WHERE d.store_name='Dois' AND (d.unpaid_credit_amount<>0 OR (d.unpaid_credit_name IS NOT NULL AND d.unpaid_credit_name<>''))
+          AND NOT EXISTS (SELECT 1 FROM dois_sales_detail_rows x WHERE x.store_name='Dois' AND x.report_date=d.report_date AND x.section='unpaid_med')
+        ORDER BY d.report_date, d.sort_order")->fetchAll(PDO::FETCH_ASSOC);
+    if ($old) {
+        $insU = $pdo->prepare("INSERT INTO dois_sales_detail_rows (store_name,report_date,section,item_name,amount,sort_order) VALUES ('Dois',?,'unpaid_med',?,?,?)");
+        $n = [];
+        foreach ($old as $o) { $k = $o['report_date']; $n[$k] = ($n[$k] ?? -1) + 1; $insU->execute([$o['report_date'], $o['unpaid_credit_name'], (float)$o['unpaid_credit_amount'], $n[$k]]); }
+        $pdo->exec("UPDATE dois_dinein_rows SET unpaid_credit_name=NULL, unpaid_credit_amount=0 WHERE store_name='Dois'");
+    }
+} catch (Throwable $ignored) {}
+
 
 // ── Auto-create shared report_locks table (safe to run repeatedly) ─
 try {
@@ -180,23 +196,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             'unpaid_med_credit','paid_med_card','advance_paid_appigo',
             'grab_sales','gcash','gift_card','marketing_pull_out','discount',
             'bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips',
+            'personal_withdrawal','ca_payroll',
             'pcf_expenses','other_expenses','coh'];
         $vals = [];
         foreach ($NUM_COLS as $f) $vals[$f] = (float)($_POST[$f] ?? 0);
 
-        // Authoritative DINE IN sums (Gift Card, PCF/Expenses, Other Expenses excluded here on purpose)
+        // Authoritative DINE IN sums (cash / gcash / card / bank / gift cert / discount)
         $diSumStmt = $pdo->prepare("SELECT
-                COALESCE(SUM(unpaid_credit_amount),0) AS unpaid_med_credit,
-                COALESCE(SUM(discount),0)             AS discount,
-                COALESCE(SUM(gift_card),0)             AS gift_card,
+                COALESCE(SUM(cash),0)                 AS cash,
+                COALESCE(SUM(palawan_pay),0)          AS gcash,
+                COALESCE(SUM(card_swipe_qr),0)        AS card,
                 COALESCE(SUM(bank_transfer_cheque),0) AS bank_transfer_cheque,
-                COALESCE(SUM(palawan_pay),0)           AS gcash
+                COALESCE(SUM(gift_card),0)            AS gift_card,
+                COALESCE(SUM(discount),0)             AS discount
             FROM dois_dinein_rows WHERE store_name='Dois' AND report_date=?");
         $diSumStmt->execute([$reportDate]);
         $diSums = $diSumStmt->fetch(PDO::FETCH_ASSOC) ?: [];
-        foreach (['unpaid_med_credit','discount','gift_card','bank_transfer_cheque','gcash'] as $f) {
-            $vals[$f] = (float)($diSums[$f] ?? 0);
-        }
+        foreach (['gcash','bank_transfer_cheque','gift_card','discount'] as $f) $vals[$f] = (float)($diSums[$f] ?? 0);
+        $vals['maya_swipe'] = (float)($diSums['card'] ?? 0);          // Sales of the day Swipe = Dine-in Card/Swipe
+        $totalDineIn = (float)($diSums['cash'] ?? 0) + $vals['gcash'] + $vals['maya_swipe']
+                     + $vals['bank_transfer_cheque'] + $vals['gift_card'] + $vals['discount'];
 
         // Authoritative sub-section sums
         $secSumStmt = $pdo->prepare("SELECT section, COALESCE(SUM(amount),0) AS total
@@ -204,38 +223,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $secSumStmt->execute([$reportDate]);
         $secSums = [];
         foreach ($secSumStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $secSums[$r['section']] = (float)$r['total'];
-        $vals['grab_sales']          = $secSums['grab'] ?? 0;
-        $vals['marketing_pull_out']  = $secSums['marketing_pullout'] ?? 0;
+        $vals['unpaid_med_credit']   = $secSums['unpaid_med'] ?? 0;
         $vals['paid_med_card']       = $secSums['paid_med'] ?? 0;
         $vals['advance_paid_appigo'] = $secSums['advance_payment'] ?? 0;
-        $vals['gift_cert_sold_tips'] = $secSums['gc_sold'] ?? 0;
-        $vals['cash_out_interest']   = $secSums['cash_out_interest'] ?? 0;
+        $vals['grab_sales']          = $secSums['grab'] ?? 0;
+        $vals['marketing_pull_out']  = $secSums['marketing_pullout'] ?? 0;
+        $vals['gift_cert_sold_tips'] = $secSums['gc_sold'] ?? 0;      // Sold Gift Cert (TIPS)
+        $vals['deposit_swipe_card']  = $secSums['deposit_card'] ?? 0;
+        $vals['late_payment_card']   = $secSums['late_payment'] ?? 0;
+        $vals['cash_out_interest']   = 0;                             // not on the Excel sheet any more
 
-        // Total Swipe = Deposit Swipe + Late Payment + Maya Swipe + Paid Med (CARD)
-        $vals['total_swipe'] = $vals['deposit_swipe_card'] + $vals['late_payment_card']
-                              + $vals['maya_swipe'] + $vals['paid_med_card'];
+        // Total Swipe = Deposit + Late Payment + Sales of the day Swipe
+        $vals['total_swipe'] = $vals['deposit_swipe_card'] + $vals['late_payment_card'] + $vals['maya_swipe'];
 
-        // Total Dine In = sum of DINE IN rows just saved for this date
-        $tdiStmt = $pdo->prepare("SELECT COALESCE(SUM(cash+palawan_pay+card_swipe_qr+discount+gift_card+bank_transfer_cheque),0) AS total
-                                   FROM dois_dinein_rows WHERE store_name='Dois' AND report_date=?");
-        $tdiStmt->execute([$reportDate]);
-        $totalDineIn = (float)$tdiStmt->fetchColumn();
+        // Excel: Gross Sales = Grab + Unpaid Med + Advance Paid + Total Dine-in - Service Charge + Marketing Pullout
+        $vals['gross_sales'] = $vals['grab_sales'] + $vals['unpaid_med_credit'] + $vals['advance_paid_appigo']
+                              + $totalDineIn - $vals['service_charge'] + $vals['marketing_pull_out'];
+        $vals['pos_z_reading'] = $vals['gross_sales'];
 
-        // Gross Sales = Grab + Cash out Interest + Gift Cert Sold + Advance Paid
-        //             + Paid Med + Unpaid Med + Total Dine In - Service Charge
-        // NOTE: G-Cash is NOT added separately — it's the Dine In "Palawan Pay"
-        // column, which is already included inside Total Dine In. Adding it
-        // again here double-counts it.
-        $vals['gross_sales'] = $vals['grab_sales'] + $vals['cash_out_interest']
-                              + $vals['gift_cert_sold_tips'] + $vals['advance_paid_appigo']
-                              + $vals['paid_med_card'] + $vals['unpaid_med_credit']
-                              + $totalDineIn - $vals['service_charge'];
-
-        // POS Z Reading = Gross Sales + Marketing Pull Out
-        // (the physical register tape total includes promo/comp value that Gross Sales nets back out)
-        $vals['pos_z_reading'] = $vals['gross_sales'] + $vals['marketing_pull_out'];
-
-        // Net Sales = Gross Sales - all deductions
+        // Excel: Net Sales = Gross - Sales of the day Swipe - Unpaid - Paid - Advance - Grab - G-Cash - GC Sponsorship
+        //        - Bank Transfer - Personal Withdrawal - CA/Payroll - Discount - PCF - Other - Marketing - Gift Cert Sold
         $netSales = $vals['gross_sales']
                   - $vals['maya_swipe']
                   - $vals['unpaid_med_credit']
@@ -244,15 +251,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
                   - $vals['grab_sales']
                   - $vals['gcash']
                   - $vals['gift_card']
-                  - $vals['discount']
                   - $vals['bank_transfer_cheque']
-                  - $vals['cash_out_interest']
-                  - $vals['gift_cert_sold_tips']
+                  - $vals['personal_withdrawal']
+                  - $vals['ca_payroll']
+                  - $vals['discount']
                   - $vals['pcf_expenses']
-                  - $vals['other_expenses'];
+                  - $vals['other_expenses']
+                  - $vals['marketing_pull_out']
+                  - $vals['gift_cert_sold_tips'];
         $shortOver = $vals['coh'] - $netSales;
 
         $cashierName = trim((string)($_POST['cashier_name'] ?? ''));
+        $remarks     = trim((string)($_POST['remarks'] ?? ''));
+        if (function_exists('mb_substr')) $remarks = mb_substr($remarks, 0, 5000);
 
         // Keep the original Dois columns filled too, so the Dois Summary Report and
         // Income Statement (which still read them) keep working.
@@ -261,16 +272,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             'paid_med'        => $vals['paid_med_card'],
             'advance_paid'    => $vals['advance_paid_appigo'],
             'gc_sold'         => $vals['gift_cert_sold_tips'],
-            'gc_availed'      => $secSums['gc_sponsorship'] ?? 0,
+            'gc_availed'      => $vals['gift_card'],
         ];
         $ALL_COLS  = array_merge($NUM_COLS, array_keys($legacy));
-        $fields    = array_merge(['store_name','report_date'], $ALL_COLS, ['net_sales','short_over','saved_by','cashier_name']);
-        $data      = array_merge(['Dois', $reportDate], array_values($vals), array_values($legacy), [$netSales, $shortOver, $user['name'], $cashierName]);
-        $dupUpdate = implode(',', array_map(fn($f) => "`$f`=VALUES(`$f`)", array_merge($ALL_COLS, ['net_sales','short_over','saved_by','cashier_name'])));
+        $fields    = array_merge(['store_name','report_date'], $ALL_COLS, ['net_sales','short_over','saved_by','cashier_name','remarks']);
+        $data      = array_merge(['Dois', $reportDate], array_values($vals), array_values($legacy), [$netSales, $shortOver, $user['name'], $cashierName, $remarks]);
+        $dupUpdate = implode(',', array_map(fn($f) => "`$f`=VALUES(`$f`)", array_merge($ALL_COLS, ['net_sales','short_over','saved_by','cashier_name','remarks'])));
         $sql = "INSERT INTO dois_sales_report (" . implode(',', array_map(fn($f)=>"`$f`",$fields)) . ")
                 VALUES (" . implode(',', array_fill(0,count($fields),'?')) . ")
                 ON DUPLICATE KEY UPDATE $dupUpdate";
         $pdo->prepare($sql)->execute($data);
+
         // ── Auto-sync PCF/Expenses & Other Expenses into the Expenses ledger ──
         // Keeps one auto-generated row per date in dois_expenses (tagged
         // voucher_no='AUTO-SR') matching the two manual fields on this page,
@@ -377,15 +389,14 @@ if (isset($_GET['export_csv'])) {
 
     // — DINE IN —
     $xlsx->sectionRow('DINE IN');
-    $xlsx->header(['Cash','Palawan Pay','Card/Swipe/QR','Unpaid/Credit Name','Unpaid/Credit Amount','Discount','Gift Cert.','Bank Transfer/Cheque','Cancelled Transactions']);
+    $xlsx->header(['Cash','Gcash','Bank Transfer','Gift Cert. (AGODA) - Sponsorship','Card/Swipe','Discount','Cancelled Transactions']);
     $diExpStmt = $pdo->prepare("SELECT * FROM dois_dinein_rows WHERE store_name='Dois' AND report_date=? ORDER BY sort_order ASC");
     $diExpStmt->execute([$reportDate]);
     foreach ($diExpStmt->fetchAll(PDO::FETCH_ASSOC) as $dr) {
         $xlsx->row([
             number_format((float)$dr['cash'],2,'.',''), number_format((float)$dr['palawan_pay'],2,'.',''),
-            number_format((float)$dr['card_swipe_qr'],2,'.',''), $dr['unpaid_credit_name'],
-            number_format((float)$dr['unpaid_credit_amount'],2,'.',''), number_format((float)$dr['discount'],2,'.',''),
-            number_format((float)($dr['gift_card'] ?? 0),2,'.',''), number_format((float)$dr['bank_transfer_cheque'],2,'.',''),
+            number_format((float)$dr['bank_transfer_cheque'],2,'.',''), number_format((float)($dr['gift_card'] ?? 0),2,'.',''),
+            number_format((float)$dr['card_swipe_qr'],2,'.',''), number_format((float)$dr['discount'],2,'.',''),
             number_format((float)$dr['cancelled_transactions'],2,'.',''),
         ]);
     }
@@ -395,17 +406,15 @@ if (isset($_GET['export_csv'])) {
     //   Advance Payment, GC Sponsorship, GC Sold, Paid Med/Corp., Deposit
     //   (Card), Gift Cert Sold (TIPS), Cash out Interest) —
     $doisSubSections = [
-        'marketing_pullout' => 'MARKETING PULLOUT',
         'grab'              => 'GRAB',
-        'expenses'          => 'EXPENSES',
+        'deposit_card'      => 'DEPOSIT',
         'late_payment'      => 'LATE PAYMENT',
-        'advance_payment'   => 'ADVANCE PAYMENT',
-        'gc_sponsorship'    => 'GC SPONSORSHIP',
-        'gc_sold'           => 'GC SOLD',
-        'paid_med'          => 'PAID MED/CORP. (CARD)',
-        'deposit_card'      => 'DEPOSIT (CARD)',
-        'gift_cert_tips'    => 'GIFT CERT SOLD (TIPS)',
-        'cash_out_interest' => 'CASH OUT INTEREST (BOOKY)',
+        'unpaid_med'        => 'UNPAID MED/CORP. (CREDIT)',
+        'paid_med'          => 'PAID MED/CORP.',
+        'advance_payment'   => 'ADVANCE PAID (APPIGO)',
+        'marketing_pullout' => 'MARKETING PULLOUT',
+        'gc_sold'           => 'SOLD GIFT CERT (TIPS)',
+        'gc_sponsorship'    => 'AVAILED BOUGHT GC (GIFT CARD)',
     ];
     $expDetailStmt = $pdo->prepare("SELECT * FROM dois_sales_detail_rows WHERE store_name='Dois' AND report_date=? AND section=? ORDER BY sort_order ASC");
     foreach ($doisSubSections as $sec => $label) {
@@ -423,27 +432,28 @@ if (isset($_GET['export_csv'])) {
     $xlsx->header(['Particular', 'Amount']);
     $xlsx->row(['Gross Sales', $g('gross_sales')]);
     $xlsx->row(['Service Charge', $g('service_charge')]);
-    $xlsx->row(['Z Reading Gross', $g('z_reading_gross')]);
     $xlsx->row(['Total Swipe', $g('total_swipe')]);
-    $xlsx->row(['Deposit Swipe (Card)', $g('deposit_swipe_card')]);
-    $xlsx->row(['Late Payment (Card)', $g('late_payment_card')]);
-    $xlsx->row(['Sales of the day Swipe (MAYA)', $g('maya_swipe')]);
-    $xlsx->row(['Unpaid Med (Credit)', $g('unpaid_med_credit')]);
-    $xlsx->row(['Paid Med/Corp. (Card)', $g('paid_med_card')]);
-    $xlsx->row(['Advance Paid (Appigo)', $g('advance_paid_appigo')]);
+    $xlsx->row(['Deposit Swipe', $g('deposit_swipe_card')]);
+    $xlsx->row(['Late Payment', $g('late_payment_card')]);
+    $xlsx->row(['Sales of the day Swipe', $g('maya_swipe')]);
+    $xlsx->row(['Unpaid Med', $g('unpaid_med_credit')]);
+    $xlsx->row(['Paid Med', $g('paid_med_card')]);
+    $xlsx->row(['Advance Paid', $g('advance_paid_appigo')]);
+    $xlsx->row(['Marketing Pullout', $g('marketing_pull_out')]);
     $xlsx->row(['Grab Sales', $g('grab_sales')]);
     $xlsx->row(['G-Cash', $g('gcash')]);
-    $xlsx->row(['Gift Card', $g('gift_card')]);
-    $xlsx->row(['Marketing Pull Out', $g('marketing_pull_out')]);
+    $xlsx->row(['Gift Cert. (Sold)', $g('gift_cert_sold_tips')]);
+    $xlsx->row(['Gift Cert. (Sponsorship)', $g('gift_card')]);
+    $xlsx->row(['Bank Transfer', $g('bank_transfer_cheque')]);
+    $xlsx->row(['Personal Withdrawal', $g('personal_withdrawal')]);
+    $xlsx->row(['CA/Payroll', $g('ca_payroll')]);
     $xlsx->row(['Discount', $g('discount')]);
-    $xlsx->row(['Bank Transfer/Cheque', $g('bank_transfer_cheque')]);
-    $xlsx->row(['Cash out Interest (Booky)', $g('cash_out_interest')]);
-    $xlsx->row(['Gift Cert. Sold (Tips)', $g('gift_cert_sold_tips')]);
     $xlsx->row(['PCF/Expenses', $g('pcf_expenses')]);
     $xlsx->row(['Other Expenses', $g('other_expenses')]);
     $xlsx->totalRow(['Net Sales', $g('net_sales')]);
     $xlsx->totalRow(['COH (Cash on Hand)', $g('coh')]);
     $xlsx->totalRow(['Short/Over', $g('short_over')]);
+    if (trim((string)($r['remarks'] ?? '')) !== '') $xlsx->row(['Remarks', (string)$r['remarks']]);
     $xlsx->blank();
     $xlsx->footer('Generated by SalesHub — ' . date('Y-m-d H:i:s'));
     $xlsx->columnWidths([12, 12, 14, 18, 18, 10, 10, 18, 18]);
@@ -476,245 +486,185 @@ $details = [];
 foreach ($allDetails as $d) $details[$d['section']][] = $d;
 $secSum = fn($sec) => array_sum(array_column($details[$sec] ?? [], 'amount'));
 
-// Auto-calculated pink-section values (Gift Card and Other Expenses stay manual)
-$unpaidMedCalc     = $diSum('unpaid_credit_amount');
-$discountCalc      = $diSum('discount');
-$giftCardCalc      = $diSum('gift_card');
-$bankTransferCalc  = $diSum('bank_transfer_cheque');
-$gcashCalc         = $diSum('palawan_pay');
+// Auto-calculated values (same formulas as the Dois Excel daily sheet)
+$unpaidMedCalc     = $secSum('unpaid_med');
+$paidMedCalc       = $secSum('paid_med');
+$advancePaidCalc   = $secSum('advance_payment');
 $grabCalc          = $secSum('grab');
 $marketingCalc     = $secSum('marketing_pullout');
-$pcfCalc           = $secSum('expenses');
-$paidMedCalc       = $secSum('paid_med');
-$depositCardCalc   = $secSum('deposit_card');
-$cashOutCalc       = $secSum('cash_out_interest');
-$advancePaidCalc   = $secSum('advance_payment');
-$giftCertSoldCalc  = $secSum('gc_sold');
+$giftSoldCalc      = $secSum('gc_sold');
+$depositCalc       = $secSum('deposit_card');
+$lateCalc          = $secSum('late_payment');
+$gcashCalc         = $diSum('palawan_pay');
+$bankTransferCalc  = $diSum('bank_transfer_cheque');
+$giftSponsorCalc   = $diSum('gift_card');
+$cardSwipeCalc     = $diSum('card_swipe_qr');
+$discountCalc      = $diSum('discount');
 
-$totalDineInCalc = $diSum('cash') + $diSum('palawan_pay') + $diSum('card_swipe_qr')
-                 + $diSum('discount') + $diSum('gift_card') + $diSum('bank_transfer_cheque');
+$totalDineInCalc = $diSum('cash') + $gcashCalc + $bankTransferCalc + $giftSponsorCalc + $cardSwipeCalc + $discountCalc;
+$totalSwipeCalc  = $depositCalc + $lateCalc + $cardSwipeCalc;
 
-// Gross Sales = Grab + Cash out Interest + Gift Cert Sold + Advance Paid
-//             + Paid Med + Unpaid Med + Total Dine In - Service Charge
-// NOTE: G-Cash is NOT added separately — it's the Dine In "Palawan Pay"
-// column, which is already included inside Total Dine In.
-$grossSalesCalc = $grabCalc + $cashOutCalc + $giftCertSoldCalc
-                 + $advancePaidCalc + $paidMedCalc + $unpaidMedCalc
-                 + $totalDineInCalc - $v('service_charge');
-
-// POS Z Reading = Gross Sales + Marketing Pull Out
-$posZReadingCalc = $grossSalesCalc + $marketingCalc;
+// Gross = Grab + Unpaid Med + Advance Paid + Total Dine-in - Service Charge + Marketing Pullout
+$grossSalesCalc = $grabCalc + $unpaidMedCalc + $advancePaidCalc + $totalDineInCalc - $v('service_charge') + $marketingCalc;
 
 $pageTitle  = 'Dois Sales Report';
 $activePage = 'dois_sales_report';
+$bodyClass = 'page-stella_sales_report';   // shares the Stella sales-report design (styles live in assets/css/style.css)
 include '../layout.php';
 ?>
 
-<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
-<style>
-/* Stella-style layout, scoped to this page */
-.page-dois_sales_report .locked-banner {
-  display:flex; align-items:center; gap:8px;
-  background:#fff1f2; border:1px solid #fecdd3; color:#9f1239;
-  padding:10px 16px; border-radius:8px; margin-bottom:16px;
-  font-family:var(--font-m); font-size:.76rem; font-weight:600;
-}
-.page-dois_sales_report input[disabled],
-.page-dois_sales_report .sr-input[disabled] { opacity:.65; cursor:not-allowed !important; }
-.page-dois_sales_report .lock-wrap { position:relative; display:inline-block; }
-.page-dois_sales_report .btn-lock {
-  display:inline-flex; align-items:center; gap:6px;
-  padding:9px 16px; border-radius:8px; cursor:pointer;
-  font-family:var(--font-m); font-size:.78rem; font-weight:700;
-  border:1px solid var(--border); background:#fff; color:var(--text);
-  transition:all .15s;
-}
-.page-dois_sales_report .btn-lock:hover { background:#f8f9fb; }
-.page-dois_sales_report .btn-lock.is-locked { background:#fff1f2; color:#be123c; border-color:#fecdd3; }
-.page-dois_sales_report .btn-lock.is-locked:hover { background:#ffe4e6; }
-.page-dois_sales_report .lock-badge-static {
-  display:inline-flex; align-items:center; gap:6px;
-  padding:9px 16px; border-radius:8px;
-  font-family:var(--font-m); font-size:.78rem; font-weight:700;
-  border:1px solid var(--border); background:#f8f9fb; color:var(--subtext);
-}
-.page-dois_sales_report .lock-popover {
-  display:none; position:absolute; top:calc(100% + 8px); left:0; z-index:200;
-  width:280px; background:#fff; border:1px solid var(--border); border-radius:10px;
-  box-shadow:0 10px 30px rgba(0,0,0,.14); padding:16px; text-align:left;
-}
-.page-dois_sales_report .lock-popover-title { font-family:var(--font-m); font-size:.85rem; font-weight:800; color:var(--text); margin-bottom:6px; }
-.page-dois_sales_report .lock-popover-date { font-family:var(--font-m); font-size:.8rem; font-weight:700; color:var(--accent); margin-bottom:8px; }
-.page-dois_sales_report .lock-popover-desc { font-family:var(--font-h); font-size:.75rem; color:var(--subtext); line-height:1.45; margin-bottom:14px; }
-.page-dois_sales_report .lock-popover-actions { display:flex; justify-content:flex-end; gap:8px; }
-.page-dois_sales_report .lock-popover-actions button {
-  padding:7px 14px; border-radius:6px; font-family:var(--font-m); font-size:.72rem; font-weight:700;
-  cursor:pointer; border:1px solid var(--border); background:#fff; color:var(--text);
-}
-.page-dois_sales_report .lock-popover-actions .btn-confirm { background:#be123c; border-color:#be123c; color:#fff; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm:hover { background:#9f1239; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm.unlock { background:#0f7b5c; border-color:#0f7b5c; }
-.page-dois_sales_report .lock-popover-actions .btn-confirm.unlock:hover { background:#0b5f47; }
-.page-dois_sales_report .lock-popover-actions .btn-cancel:hover { background:#f8f9fb; }
-.page-dois_sales_report .sr-header-card {
-  background: linear-gradient(135deg, #1e3060 0%, #0f2045 100%);
-  border-radius: var(--radius); padding: 20px 26px 16px;
-  margin-bottom: 18px; display: flex; align-items: flex-start;
-  justify-content: space-between; flex-wrap: wrap; gap: 12px;
-}
-.page-dois_sales_report .sr-header-card .eyebrow { font-family:var(--font-m); font-size:.58rem; text-transform:uppercase; letter-spacing:.14em; color:rgba(255,255,255,.45); margin-bottom:4px; }
-.page-dois_sales_report .sr-header-card .title { font-size:1.2rem; font-weight:800; color:#fff; letter-spacing:-.02em; }
-.page-dois_sales_report .sr-header-card .subtitle { font-family:var(--font-m); font-size:.67rem; color:rgba(255,255,255,.5); margin-top:4px; }
-.page-dois_sales_report .sr-controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:20px; }
-.page-dois_sales_report .sr-cashier-bar { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
-.page-dois_sales_report .sr-cashier-bar label { font-family:var(--font-m); font-size:.85rem; font-weight:800; color:var(--text); white-space:nowrap; }
-.page-dois_sales_report .sr-cashier-bar input { flex:1; min-width:0; padding:10px 14px; font-family:var(--font-m); font-size:.95rem; font-weight:700; text-align:left; color:var(--text); background:#fff; border:1px solid var(--border); border-radius:8px; outline:none; transition:border-color .15s; }
-.page-dois_sales_report .sr-cashier-bar input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,123,92,.08); }
-.page-dois_sales_report .sr-save-status { font-family:var(--font-m); font-size:.72rem; color:var(--subtext); }
-.page-dois_sales_report .sr-section {
-  background:var(--surface); border:1px solid var(--border);
-  border-radius:var(--radius); box-shadow:0 2px 12px rgba(0,0,0,.06);
-  overflow:hidden; margin-bottom:22px;
-}
-.page-dois_sales_report .sr-section-title {
-  padding:10px 16px; font-family:var(--font-m); font-size:.75rem;
-  font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:#fff;
-}
-.page-dois_sales_report .sr-section-title.dark-red { background:#6b1530; }
-.page-dois_sales_report .sr-section-title.dark-green { background:#1b4332; }
-.page-dois_sales_report .di-table { width:100%; border-collapse:collapse; }
-.page-dois_sales_report .di-table th {
-  background:#7a2233; color:#fff; padding:7px 8px;
-  font-family:var(--font-m); font-size:.62rem; text-transform:uppercase;
-  letter-spacing:.06em; text-align:center; white-space:nowrap; border:1px solid #4a1020;
-}
-.page-dois_sales_report .di-table th.sub { background:#4b5563; font-size:.58rem; }
-.page-dois_sales_report .di-table td { padding:5px 7px; border:1px solid #e5e7eb; font-size:.77rem; vertical-align:middle; }
-.page-dois_sales_report .di-table tfoot td { background:#e8b64c; font-family:var(--font-m); font-weight:800; font-size:.78rem; padding:7px 8px; border:1px solid #c99a2e; }
-.page-dois_sales_report .di-table tfoot td.total-label { background:#223a70; color:#fff; font-size:.78rem; }
-.page-dois_sales_report .di-table tfoot td.grand-total { background:#223a70; color:#fff; font-family:var(--font-m); font-weight:800; }
-.page-dois_sales_report .di-inp { width:100%; border:none; background:transparent; font-family:var(--font-m); font-size:.77rem; text-align:right; outline:none; }
-.page-dois_sales_report .di-inp:focus { background:#fffbeb; border-radius:3px; }
-.page-dois_sales_report .di-inp.txt { text-align:left; }
-.page-dois_sales_report .di-inp-name { width:90px; }
-.page-dois_sales_report .di-inp-amt { width:70px; }
-.page-dois_sales_report .btn-add-row { margin:8px 12px; padding:4px 12px; background:#1b4332; color:#fff; border:none; border-radius:5px; font-size:.7rem; font-weight:700; cursor:pointer; }
-.page-dois_sales_report .btn-add-row:hover { background:#123d26; }
-.page-dois_sales_report .btn-del-row { background:#fee2e2; border:none; color:#991b1b; border-radius:4px; padding:2px 6px; font-size:.65rem; cursor:pointer; }
-.page-dois_sales_report .sub-grid { display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid var(--border); }
-.page-dois_sales_report .sub-grid.three-col { grid-template-columns:repeat(3,1fr); }
-.page-dois_sales_report .sub-grid.four-col { grid-template-columns:repeat(4,1fr); }
-.page-dois_sales_report .sub-col { border-right:1px solid #e5e7eb; }
-.page-dois_sales_report .sub-col:last-child { border-right:none; }
-.page-dois_sales_report .sub-col-title {
-  background:#6b1530; color:#fff; padding:7px 10px;
-  font-family:var(--font-m); font-size:.68rem; font-weight:800;
-  text-transform:uppercase; letter-spacing:.06em; text-align:center;
-}
-.page-dois_sales_report .sub-col-hdr {
-  display:grid; grid-template-columns:1fr 90px 28px;
-  background:#e5e7eb; border-bottom:1px solid #bbb;
-}
-.page-dois_sales_report .sub-col-hdr span { padding:5px 8px; font-family:var(--font-m); font-size:.6rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#333; border-right:1px solid #bbb; }
-.page-dois_sales_report .sub-col-hdr span:last-child { border-right:none; }
-.page-dois_sales_report .sub-row { display:grid; grid-template-columns:1fr 90px 28px; border-bottom:1px solid #f0f2f5; align-items:center; }
-.page-dois_sales_report .sub-row:hover { background:#fafbfc; }
-.page-dois_sales_report .sub-inp { width:100%; border:1px solid #e0e0e0; background:#fafafa; border-radius:4px; font-family:var(--font-m); font-size:.75rem; outline:none; padding:5px 6px; cursor:text; }
-.page-dois_sales_report .sub-inp.num { text-align:right; }
-.page-dois_sales_report .sub-inp:focus { background:#fffbeb; border-color:#e8b64c; box-shadow:0 0 0 2px rgba(245,197,66,.15); }
-.page-dois_sales_report .sub-footer { display:grid; grid-template-columns:1fr 90px; background:#e8b64c; border-top:2px solid #c99a2e; }
-.page-dois_sales_report .sub-footer span { padding:6px 8px; font-family:var(--font-m); font-size:.72rem; font-weight:800; border-right:1px solid #c99a2e; }
-.page-dois_sales_report .sub-footer span:last-child { text-align:right; border-right:none; }
-.page-dois_sales_report .sr-wrap { max-width:680px; margin:0 auto; }
-.page-dois_sales_report .sr-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:0 2px 12px rgba(0,0,0,.06); overflow:hidden; }
-.page-dois_sales_report .sr-title-row { background:#1f6b3f; padding:14px 28px; text-align:center; }
-.page-dois_sales_report .sr-title-row .sr-main-title { font-size:1rem; font-weight:800; color:#fff; letter-spacing:.06em; text-transform:uppercase; font-family:var(--font-m); }
-.page-dois_sales_report .sr-row { display:flex; align-items:center; padding:10px 28px; border-bottom:1px solid #f0f2f5; min-height:44px; gap:10px; }
-.page-dois_sales_report .sr-row.green { background:#3f7050; }
-.page-dois_sales_report .sr-row.green .sr-label { color:#fff; font-weight:700; }
-.page-dois_sales_report .sr-row.gray-hdr { background:#e5e7eb; }
-.page-dois_sales_report .sr-row.gray-hdr .sr-label { color:#333; font-weight:700; }
-.page-dois_sales_report .sr-row.pink-val .sr-value-wrap input { background:#f3d9e4; border-color:#e3bccf; }
-.page-dois_sales_report .sr-row.net { background:#e8b64c; }
-.page-dois_sales_report .sr-row.net .sr-label { color:#3e2f00; font-weight:800; font-style:italic; }
-.page-dois_sales_report .sr-row.coh { background:#1f2d42; }
-.page-dois_sales_report .sr-row.coh .sr-label { color:#fff; font-weight:800; font-style:italic; }
-.page-dois_sales_report .sr-row.short { background:#dc3545; }
-.page-dois_sales_report .sr-row.short .sr-label { color:#fff; font-weight:800; }
-.page-dois_sales_report .sr-label { flex:1; font-size:.84rem; color:var(--text); font-weight:600; text-align:right; padding-right:14px; }
-.page-dois_sales_report .sr-note { font-family:var(--font-h); font-style:italic; font-size:.68rem; color:var(--subtext); white-space:nowrap; }
-.page-dois_sales_report .sr-value-wrap { width:160px; flex-shrink:0; }
-.page-dois_sales_report .sr-input { width:100%; padding:7px 12px; text-align:center; font-family:var(--font-m); font-size:.84rem; font-weight:700; color:var(--text); background:#fff; border:1px solid var(--border); border-radius:6px; outline:none; transition:border-color .15s; }
-.page-dois_sales_report input[type=number] { -moz-appearance:textfield; appearance:textfield; }
-.page-dois_sales_report input[type=number]::-webkit-outer-spin-button,
-.page-dois_sales_report input[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
-.page-dois_sales_report .sr-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(15,123,92,.08); }
-.page-dois_sales_report .sr-input.readout { background:rgba(255,255,255,.9); font-size:1rem; font-weight:800; cursor:default; color:#1a1d23; border-color:transparent; }
-.page-dois_sales_report .sr-row.net   .sr-input.readout { background:#fff; color:#7a5c00; }
-.page-dois_sales_report .sr-row.coh   .sr-input { background:#fff; }
-.page-dois_sales_report .sr-row.short .sr-input.readout { background:#fff; color:#000; -webkit-text-fill-color:#000; opacity:1; font-weight:900; }
-.page-dois_sales_report .toast { position:fixed; top:68px; right:22px; z-index:9999; max-width:320px; animation:fadeSlideDown .3s ease; }
-.page-dois_sales_report .sr-header-card { position:relative; overflow:hidden; }
-.page-dois_sales_report .sr-header-card::before {
-  content:''; position:absolute; top:-60%; right:-8%;
-  width:280px; height:280px; border-radius:50%;
-  background:radial-gradient(circle, rgba(255,255,255,.07) 0%, transparent 70%);
-  pointer-events:none;
-}
-.page-dois_sales_report .sr-section { transition:box-shadow .2s ease; }
-.page-dois_sales_report .sr-section:hover { box-shadow:0 4px 20px rgba(0,0,0,.09); }
-.page-dois_sales_report .btn-add-row {
-  border-radius:8px !important;
-  transition:transform .15s ease, box-shadow .15s ease, background .15s ease;
-  box-shadow:0 1px 2px rgba(0,0,0,.08);
-}
-.page-dois_sales_report .btn-add-row:hover { transform:translateY(-1px); box-shadow:0 4px 10px rgba(0,0,0,.16); }
-.page-dois_sales_report .btn-del-row { border-radius:6px !important; transition:background .15s ease, transform .15s ease; }
-.page-dois_sales_report .btn-del-row:hover { transform:scale(1.06); }
-.page-dois_sales_report .sub-row:hover { background:#f4f7fb !important; }
-.page-dois_sales_report .di-inp,
-.page-dois_sales_report .sub-inp,
-.page-dois_sales_report .sr-input,
-.page-dois_sales_report .sr-cashier-bar input {
-  transition:border-color .15s ease, box-shadow .15s ease, background .15s ease;
-}
-.page-dois_sales_report .sub-inp { border-radius:6px !important; }
-.page-dois_sales_report .sub-col:nth-child(4n+1) .sub-col-title { background:#5b3a73; }
-.page-dois_sales_report .sub-col:nth-child(4n+2) .sub-col-title { background:#34406b; }
-.page-dois_sales_report .sub-col:nth-child(4n+3) .sub-col-title { background:#1f6b47; }
-.page-dois_sales_report .sub-col:nth-child(4n+4) .sub-col-title { background:#8a5a20; }
-.page-dois_sales_report .sub-col-title,
-.page-dois_sales_report .sr-section-title {
-  padding:9px 12px; letter-spacing:.07em;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.12), inset 0 -1px 0 rgba(0,0,0,.08);
-}
-.page-dois_sales_report .btn-del-row {
-  background:#f1f2f5 !important; color:#8a8f9a !important;
-  border-radius:50% !important; width:20px; height:20px;
-  display:inline-flex; align-items:center; justify-content:center;
-  padding:0 !important; font-size:.62rem !important; line-height:1;
-  transition:background .15s ease, color .15s ease, transform .15s ease;
-}
-.page-dois_sales_report .btn-del-row:hover {
-  background:#fee2e2 !important; color:#b91c1c !important; transform:scale(1.08);
-}
-.page-dois_sales_report .sub-footer { border-top:2px solid #c99a2e; box-shadow:inset 0 1px 0 rgba(255,255,255,.35); }
-.page-dois_sales_report .btn-add-row {
-  background:#1f6b47; letter-spacing:.02em;
-}
-.page-dois_sales_report .btn-add-row:hover { background:#164f34; }
-.page-dois_sales_report .sub-col { border-right:1px solid #e9ebef; }
-.page-dois_sales_report .sub-col-hdr { background:#f3f4f7; border-bottom:1px solid #dde0e6; }
-.page-dois_sales_report .sub-col-hdr span { border-right:1px solid #dde0e6; color:#5a6070; }
-.page-dois_sales_report input[type=number] {
-  -moz-appearance:textfield; appearance:textfield;
-}
-.page-dois_sales_report input[type=number]::-webkit-outer-spin-button,
-.page-dois_sales_report input[type=number]::-webkit-inner-spin-button {
-  -webkit-appearance:none; margin:0;
-}
-</style>
 
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script>
+// New design: Light (default) / Dark. Remembered per browser. (design only)
+(function () {
+  var cur = 'sr2-light';
+  try { var sv = localStorage.getItem('doisSr2Theme'); if (sv === 'sr2-light' || sv === 'sr2-dark') cur = sv; } catch (e) {}
+  function apply() {
+    document.body.classList.remove('sr-soft', 'sr-dark', 'sr-orig', 'sr2-light', 'sr2-dark');
+    document.body.classList.add('sr2', cur);
+    var b = document.getElementById('srThemeBtn'); if (b) b.textContent = cur === 'sr2-dark' ? '☀ Light' : '🌙 Dark';
+  }
+  window.srCycleTheme = function () {
+    cur = cur === 'sr2-dark' ? 'sr2-light' : 'sr2-dark';
+    try { localStorage.setItem('doisSr2Theme', cur); } catch (e) {}
+    apply();
+  };
+  // ‹ › buttons next to the date
+  window.srStepDate = function (d) {
+    var f = document.querySelector('.sr-controls form'), i = f && f.querySelector('input[type=date]');
+    if (!i || !i.value) return;
+    var t = new Date(i.value + 'T00:00:00'); t.setDate(t.getDate() + d);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    i.value = t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate());
+    i.dispatchEvent(new Event('change', {bubbles: true}));
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    var ctl = document.querySelector('.sr-controls');
+    var btn = document.createElement('button'); btn.type = 'button'; btn.id = 'srThemeBtn'; btn.title = 'Switch Light / Dark';
+    btn.onclick = window.srCycleTheme;
+    if (ctl) ctl.appendChild(btn); else document.body.appendChild(btn);
+    apply();
+  });
+  document.body && document.body.classList.add('sr2', cur);
+  apply();
+
+  // live group subtotals + Short/Over colour (reads the figures the page already calculates)
+  function num(id) { var e = document.getElementById(id); if (!e) return 0; var v = parseFloat(String(e.value != null && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
+  function fmt(n) { return '₱' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+  var LESS = ['maya_swipe','unpaid_med_credit','paid_med_card','advance_paid_appigo','grab_sales','gcash','gift_card','bank_transfer_cheque','personal_withdrawal','ca_payroll','discount','pcf_expenses','other_expenses','marketing_pull_out','gift_cert_sold_tips'];
+  function tick() {
+    var a = document.getElementById('sr2-sum-gross'); if (a) a.textContent = 'Gross ' + fmt(num('gross_sales'));
+    var b = document.getElementById('sr2-sum-swipe'); if (b) b.textContent = fmt(num('total_swipe'));
+    var c = document.getElementById('sr2-sum-less');  if (c) c.textContent = '− ' + fmt(LESS.reduce(function (s, id) { return s + num(id); }, 0));
+    var r = document.querySelector('.sr-row.short');
+    if (r) { var so = num('short_over'); r.setAttribute('data-state', Math.abs(so) < 0.005 ? 'ok' : (so < 0 ? 'short' : 'over')); }
+  }
+  // size the summary rail to exactly the visible screen height (no inner scrolling)
+  function fit() {
+    var w = document.querySelector('.sr-split .sr-wrap'), sp = document.querySelector('.sr-split');
+    if (!w || !sp) return;
+    if (window.innerWidth <= 1180) { w.style.height = ''; return; }
+    var t = Math.max(12, sp.getBoundingClientRect().top);
+    w.style.height = Math.max(430, window.innerHeight - t - 12) + 'px';
+  }
+  document.addEventListener('scroll', fit, true); window.addEventListener('resize', fit);
+  document.addEventListener('DOMContentLoaded', fit); window.addEventListener('load', fit); setTimeout(fit, 250);
+  setInterval(tick, 300); document.addEventListener('DOMContentLoaded', tick);
+})();
+
+
+// ── Undo / Redo (Ctrl+Z / Ctrl+Y) for every entry on the report — works with auto-save ──
+(function () {
+  var DYN = '.sub-col .sub-rows, #di-body, [id^="extra-body-"]';
+  var stack = [], idx = -1, timer = null, applying = false, ready = false;
+  function locked() { return typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED; }
+  function dynKey(c) {
+    if (c.id === 'di-body') return 'di';
+    if (c.id && c.id.indexOf('extra-body-') === 0) return 'extra:' + c.id.slice(11);
+    var col = c.closest('.sub-col'); return 'sub:' + (col ? col.getAttribute('data-section') : '');
+  }
+  function rowsOf(c) { return Array.prototype.filter.call(c.children, function (r) { return r.querySelector && r.querySelector('input'); }); }
+  function valOf(i) { return i.type === 'checkbox' ? (i.checked ? '1' : '0') : i.value; }
+  function trackedStatic(el) {
+    return el.id && !el.readOnly && !el.disabled && !/^(hidden|button|submit|date)$/.test(el.type) && !el.closest(DYN) && !el.closest('.sr-controls,#filterForm,#lockPopover,.lock-wrap,.se-controls');
+  }
+  function snap() {
+    var st = {}, dyn = {};
+    document.querySelectorAll('input[id],textarea[id],select[id]').forEach(function (el) { if (trackedStatic(el)) st[el.id] = valOf(el); });
+    document.querySelectorAll(DYN).forEach(function (c) {
+      dyn[dynKey(c)] = rowsOf(c).map(function (r) { return Array.prototype.map.call(r.querySelectorAll('input'), valOf); });
+    });
+    return JSON.stringify({st: st, dyn: dyn});
+  }
+  function commit() {
+    clearTimeout(timer); timer = null;
+    if (!ready || applying) return;
+    var s = snap();
+    if (idx >= 0 && stack[idx] === s) return;
+    stack = stack.slice(0, idx + 1); stack.push(s);
+    if (stack.length > 150) stack.shift();
+    idx = stack.length - 1; buttons();
+  }
+  function later() { if (applying || !ready) return; clearTimeout(timer); timer = setTimeout(commit, 450); }
+  function fire(el, type) { el.dispatchEvent(new Event(type, {bubbles: true})); }
+  function setEl(el, v) {
+    if (valOf(el) === v) return;
+    if (el.type === 'checkbox') { el.checked = v === '1'; fire(el, 'change'); }
+    else { el.value = v; fire(el, 'input'); if (el.tagName === 'SELECT') fire(el, 'change'); }
+  }
+  function apply(state) {
+    applying = true;
+    try {
+      var o = JSON.parse(state);
+      Object.keys(o.st).forEach(function (id) { var el = document.getElementById(id); if (el) setEl(el, o.st[id]); });
+      document.querySelectorAll(DYN).forEach(function (c) {
+        var want = o.dyn[dynKey(c)]; if (!want) return;
+        var col = c.closest('.sub-col'), sec = col ? col.getAttribute('data-section') : '', key = dynKey(c), changed = false;
+        var guard = 0;
+        while (rowsOf(c).length < want.length && guard++ < 300) {
+          var n = rowsOf(c).length;
+          if (key === 'di') window.addDiRow(); else if (key.indexOf('extra:') === 0) window.addExtraRow(key.slice(6)); else window.addSubRow(sec);
+          if (rowsOf(c).length === n) break; changed = true;
+        }
+        while (rowsOf(c).length > want.length) { rowsOf(c).pop().remove(); changed = true; }
+        rowsOf(c).forEach(function (r, i) { Array.prototype.forEach.call(r.querySelectorAll('input'), function (inp, j) { if (want[i] && want[i][j] !== undefined) setEl(inp, want[i][j]); }); });
+        if (changed) { if (key === 'di') window.diChanged(); else if (key.indexOf('extra:') === 0) window.extraChanged(key.slice(6)); else window.subChanged(sec); }
+      });
+      // make sure auto-save notices structural changes too
+      var nudge = document.getElementById('remarks') || document.querySelector('.sub-inp');
+      if (nudge) fire(nudge, 'change');
+    } catch (e) { if (window.console) console.error(e); }
+    setTimeout(function () { applying = false; if (idx >= 0) stack[idx] = snap(); }, 80);
+  }
+  function toast(m) { if (typeof window.showToast === 'function') window.showToast(m, 'success'); }
+  function undo() { if (locked()) return; commit(); if (idx <= 0) { toast('Nothing to undo'); return; } idx--; apply(stack[idx]); buttons(); toast('↶ Undone'); }
+  function redo() { if (locked()) return; commit(); if (idx >= stack.length - 1) { toast('Nothing to redo'); return; } idx++; apply(stack[idx]); buttons(); toast('↷ Redone'); }
+  function buttons() {
+    var u = document.getElementById('srUndoBtn'), r = document.getElementById('srRedoBtn');
+    if (u) u.disabled = idx <= 0; if (r) r.disabled = idx >= stack.length - 1;
+  }
+  document.addEventListener('input', later, true);
+  document.addEventListener('change', later, true);
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('.btn-del-row,.btn-add-row')) setTimeout(later, 60); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    var k = e.key.toLowerCase(), a = document.activeElement;
+    var isRedo = k === 'y' || (k === 'z' && e.shiftKey), isUndo = k === 'z' && !e.shiftKey;
+    if (!isUndo && !isRedo) return;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !trackedStatic(a) && !a.closest(DYN)) return; // leave date / filter boxes to the browser
+    e.preventDefault(); if (isUndo) undo(); else redo();
+  }, true);
+  document.addEventListener('DOMContentLoaded', function () {
+    var ctl = document.querySelector('.sr-controls'); if (!ctl || locked()) return;
+    [['srUndoBtn', '↶ Undo', 'Undo (Ctrl+Z)', undo], ['srRedoBtn', '↷ Redo', 'Redo (Ctrl+Y)', redo]].forEach(function (d) {
+      var b = document.createElement('button'); b.type = 'button'; b.id = d[0]; b.textContent = d[1]; b.title = d[2]; b.className = 'sr-undo-btn'; b.onclick = d[3]; ctl.appendChild(b);
+    });
+    buttons();
+  });
+  window.addEventListener('load', function () { setTimeout(function () { ready = true; commit(); }, 900); });
+})();
+</script>
 <div class="sr-split">
 <div class="sr-main">
 <!-- Header -->
@@ -722,32 +672,35 @@ include '../layout.php';
   <div>
     <div class="eyebrow">Dois Branch · Sales</div>
     <div class="title">Daily Sales Report</div>
-    <div class="subtitle">DINE IN detail + sub-sections · Net Sales &amp; Short/Over auto-calculated</div>
+    <div class="subtitle">Same arrangement as your Excel · Net Sales &amp; Short/Over auto-calculated</div>
   </div>
-  <span style="background:rgba(255,255,255,.1);color:#fff;padding:5px 14px;border-radius:20px;font-family:var(--font-m);font-size:.65rem;font-weight:600;align-self:flex-start">📌 Dois</span>
+  <span class="sx-10" style="color:#fff;padding:5px 14px;font-family:var(--font-m);font-size:.65rem;font-weight:600">📌 Dois</span>
 </div>
 
-<!-- Cashier -->
-<div class="sr-cashier-bar">
-  <label for="cashier_name">Cashier:</label>
-  <input type="text" id="cashier_name" style="text-transform:uppercase" value="<?= htmlspecialchars($vs('cashier_name')) ?>" placeholder="e.g. CHRISTINE AND JUSTINE">
-</div>
 
 <?php if ($restrictEdit): ?>
 <div class="locked-banner">
   🔒 <?= date('M j, Y', strtotime($fDate)) ?> is locked by accounting. All fields on this page are read-only.
 </div>
 <?php elseif ($locked): ?>
-<div class="locked-banner" style="background:#eef2ff;color:#3730a3;border-color:#c7d2fe">
+<div class="sx-9 locked-banner" style="color:#3730a3">
   🔒 <?= date('M j, Y', strtotime($fDate)) ?> is locked for Cashier. As Accounting/OIC or Manager, you can still edit this report.
 </div>
 <?php endif; ?>
 
+<div class="sr2-bar">
+<!-- Cashier -->
+<div class="sr-cashier-bar">
+  <label for="cashier_name">Cashier:</label>
+  <input type="text" id="cashier_name" class="sx-8" value="<?= htmlspecialchars($vs('cashier_name')) ?>" placeholder="e.g. CHRISTINE AND JUSTINE">
+</div>
 <!-- Controls -->
 <div class="sr-controls">
-  <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  <form method="GET" class="sx-7" style="display:flex">
+    <button type="button" class="sr2-step prev" onclick="srStepDate(-1)" title="Previous day">‹</button>
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
-    <button type="button" class="btn btn-primary" onclick="saveAll()">💾 Save All</button>
+    <button type="button" class="sr2-step next" onclick="srStepDate(1)" title="Next day">›</button>
+    <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
     <a href="dois_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <span id="saveStatus" class="sr-save-status"></span>
   </form>
@@ -776,58 +729,90 @@ include '../layout.php';
   <span class="lock-badge-static" title="Locked by accounting">🔒 Locked</span>
   <?php endif; ?>
 </div>
+</div>
+
+<?php
+$renderCol = function ($sec, $label, $cls = '') use ($details) {
+    $secRows = $details[$sec] ?? [['item_name'=>'','amount'=>0]];
+?>
+    <div class="sub-col <?= $cls ?>" data-section="<?= $sec ?>">
+      <div class="sub-col-title"><?= $label ?></div>
+      <div class="sub-col-hdr"><span>Name</span><span>Amount</span><span></span></div>
+      <div class="sub-rows">
+        <?php foreach ($secRows as $sr): ?>
+        <div class="sub-row">
+          <input class="sub-inp" type="text" placeholder="Enter name…" value="<?= htmlspecialchars($sr['item_name'] ?? '') ?>" oninput="subChanged('<?= $sec ?>')">
+          <input class="sub-inp num" type="text" inputmode="decimal" data-num="1" placeholder="0.00" value="<?= (float)$sr['amount'] ?: '' ?>" oninput="subChanged('<?= $sec ?>')">
+          <button class="sx-1 btn-del-row" onclick="delSubRow(this,'<?= $sec ?>')" >✕</button>
+        </div>
+        <?php endforeach; ?>
+      </div>
+      <button class="btn-add-row" onclick="addSubRow('<?= $sec ?>')">+ Add</button>
+      <div class="sub-footer">
+        <span>Total</span>
+        <span id="sub-tot-<?= $sec ?>">P<?= number_format(array_sum(array_column($secRows,'amount')),2) ?></span>
+      </div>
+    </div>
+<?php }; ?>
+
+<div class="sr2-eyebrow">Sales &amp; payments <i>— same arrangement as your Excel; totals feed the Summary</i></div>
+<div class="sr-section">
+  <div class="sub-grid" id="subsec-in">
+    <?php
+    $renderCol('grab', 'GRAB');
+    $renderCol('deposit_card', 'DEPOSIT');
+    $renderCol('late_payment', 'LATE PAYMENT');
+    $renderCol('unpaid_med', 'UNPAID MED/CORP. (CREDIT)');
+    $renderCol('paid_med', 'PAID MED/CORP.');
+    $renderCol('advance_payment', 'ADVANCE PAID (APPIGO)');
+    $renderCol('marketing_pullout', 'MARKETING PULLOUT', 'sr2-out');
+    $renderCol('gc_sold', 'SOLD GIFT CERT (TIPS)');
+    $renderCol('gc_sponsorship', 'AVAILED BOUGHT GC (GIFT CARD)');
+    ?>
+  </div>
+</div>
 
 <!-- ══════════════════════════════════════════════════════════
-     DINE IN SECTION
+     DINE IN SECTION (at the bottom, like the Excel)
 ════════════════════════════════════════════════════════════ -->
-<div class="sr-section">
-  <div class="sr-section-title dark-red">DINE IN</div>
-  <div style="overflow-x:auto">
+<div class="sr-section sr2-dine">
+  <div class="sr-section-title dark-red">DINE-IN</div>
+  <div class="sx-6">
   <table class="di-table" id="di-table">
     <thead>
       <tr>
         <th>Cash</th>
-        <th>Palawan Pay</th>
-        <th>Card/Swipe/QR</th>
-        <th colspan="2">Unpaid / Credit</th>
+        <th>Gcash</th>
+        <th>Bank Transfer</th>
+        <th>Gift Cert. (AGODA) - Sponsorship</th>
+        <th>Card/Swipe</th>
         <th>Discount</th>
-        <th>Gift Cert.</th>
-        <th>Bank Transfer/Cheque</th>
         <th>Cancelled Transactions</th>
-        <th style="width:40px"></th>
-      </tr>
-      <tr>
-        <th class="sub"></th><th class="sub"></th><th class="sub"></th>
-        <th class="sub">NAME</th><th class="sub">AMOUNT</th>
-        <th class="sub"></th><th class="sub"></th><th class="sub"></th><th class="sub"></th><th class="sub"></th>
+        <th class="sx-5"></th>
       </tr>
     </thead>
     <tbody id="di-body">
       <?php foreach ($dineinRows as $dr): ?>
       <tr>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['cash'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['palawan_pay'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['card_swipe_qr'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp txt di-inp-name" type="text" value="<?= htmlspecialchars($dr['unpaid_credit_name'] ?? '') ?>" placeholder="Name"></td>
-        <td><input class="di-inp di-inp-amt" type="number" step="0.01" value="<?= (float)$dr['unpaid_credit_amount'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['discount'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)($dr['gift_card'] ?? 0) ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['bank_transfer_cheque'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" value="<?= (float)$dr['cancelled_transactions'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['cash'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['palawan_pay'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['bank_transfer_cheque'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['gift_card'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['card_swipe_qr'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['discount'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1" value="<?= (float)$dr['cancelled_transactions'] ?: '' ?>" placeholder="" oninput="diChanged()"></td>
         <td><button class="btn-del-row" onclick="delDiRow(this)">✕</button></td>
       </tr>
       <?php endforeach; ?>
       <?php if (empty($dineinRows)): ?>
       <tr>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp txt di-inp-name" type="text" placeholder="Name"></td>
-        <td><input class="di-inp di-inp-amt" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-        <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+        <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
         <td><button class="btn-del-row" onclick="delDiRow(this)">✕</button></td>
       </tr>
       <?php endif; ?>
@@ -836,17 +821,16 @@ include '../layout.php';
       <tr>
         <td id="di-tot-cash">0.00</td>
         <td id="di-tot-palawan">0.00</td>
-        <td id="di-tot-card">0.00</td>
-        <td colspan="2" id="di-tot-unpaid">0.00</td>
-        <td id="di-tot-disc">0.00</td>
-        <td id="di-tot-gift">0.00</td>
         <td id="di-tot-bank">0.00</td>
+        <td id="di-tot-gift">0.00</td>
+        <td id="di-tot-card">0.00</td>
+        <td id="di-tot-disc">0.00</td>
         <td id="di-tot-cancelled">0.00</td>
         <td></td>
       </tr>
       <tr>
         <td class="total-label" colspan="3">TOTAL</td>
-        <td class="grand-total" colspan="7" id="di-grand-total">0.00</td>
+        <td class="grand-total" colspan="5" id="di-grand-total">0.00</td>
       </tr>
     </tfoot>
   </table>
@@ -854,121 +838,7 @@ include '../layout.php';
   <button class="btn-add-row" onclick="addDiRow()">+ Add Row</button>
 </div>
 
-<!-- ══════════════════════════════════════════════════════════
-     SUB-SECTIONS ROW 1: Marketing Pullout | GRAB | Expenses | Late Payment
-════════════════════════════════════════════════════════════ -->
-<div class="sr-section">
-  <div class="sub-grid" id="subsec-row1">
-
-    <?php
-    $subsec1 = [
-        'marketing_pullout' => 'Marketing Pullout',
-        'grab'              => 'GRAB',
-        'expenses'          => 'EXPENSES',
-        'late_payment'      => 'LATE PAYMENT',
-    ];
-    foreach ($subsec1 as $sec => $label):
-        $secRows = $details[$sec] ?? [['item_name'=>'','amount'=>0]];
-    ?>
-    <div class="sub-col" data-section="<?= $sec ?>">
-      <div class="sub-col-title"><?= $label ?></div>
-      <div class="sub-col-hdr"><span>Name</span><span>Amount</span><span></span></div>
-      <div class="sub-rows">
-        <?php foreach ($secRows as $sr): ?>
-        <div class="sub-row">
-          <input class="sub-inp" type="text" placeholder="Enter name…" value="<?= htmlspecialchars($sr['item_name'] ?? '') ?>" oninput="subChanged('<?= $sec ?>')">
-          <input class="sub-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$sr['amount'] ?: '' ?>" oninput="subChanged('<?= $sec ?>')">
-          <button class="btn-del-row" onclick="delSubRow(this,'<?= $sec ?>')" style="margin:2px 4px">✕</button>
-        </div>
-        <?php endforeach; ?>
-      </div>
-      <button class="btn-add-row" onclick="addSubRow('<?= $sec ?>')">+ Add</button>
-      <div class="sub-footer">
-        <span>Total</span>
-        <span id="sub-tot-<?= $sec ?>">P<?= number_format(array_sum(array_column($secRows,'amount')),2) ?></span>
-      </div>
-    </div>
-    <?php endforeach; ?>
-
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════
-     SUB-SECTIONS ROW 2: Advance Payment | GC Sponsorship | GC Sold
-════════════════════════════════════════════════════════════ -->
-<div class="sr-section">
-  <div class="sub-grid three-col" id="subsec-row2">
-
-    <?php
-    $subsec2 = [
-        'advance_payment'  => 'ADVANCE PAYMENT',
-        'gc_sponsorship'   => 'GC SPONSORSHIP',
-        'gc_sold'          => 'GC SOLD',
-    ];
-    foreach ($subsec2 as $sec => $label):
-        $secRows = $details[$sec] ?? [['item_name'=>'','amount'=>0]];
-    ?>
-    <div class="sub-col" data-section="<?= $sec ?>">
-      <div class="sub-col-title"><?= $label ?></div>
-      <div class="sub-col-hdr"><span>Name</span><span>Amount</span><span></span></div>
-      <div class="sub-rows">
-        <?php foreach ($secRows as $sr): ?>
-        <div class="sub-row">
-          <input class="sub-inp" type="text" placeholder="Enter name…" value="<?= htmlspecialchars($sr['item_name'] ?? '') ?>" oninput="subChanged('<?= $sec ?>')">
-          <input class="sub-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$sr['amount'] ?: '' ?>" oninput="subChanged('<?= $sec ?>')">
-          <button class="btn-del-row" onclick="delSubRow(this,'<?= $sec ?>')" style="margin:2px 4px">✕</button>
-        </div>
-        <?php endforeach; ?>
-      </div>
-      <button class="btn-add-row" onclick="addSubRow('<?= $sec ?>')">+ Add</button>
-      <div class="sub-footer">
-        <span>Total</span>
-        <span id="sub-tot-<?= $sec ?>">P<?= number_format(array_sum(array_column($secRows,'amount')),2) ?></span>
-      </div>
-    </div>
-    <?php endforeach; ?>
-
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════
-     SUB-SECTIONS ROW 3: Paid Med/Corp. (Card) | Deposit (Card) | Gift Cert Sold (TIPS) | Cash out Interest (Booky)
-════════════════════════════════════════════════════════════ -->
-<div class="sr-section">
-  <div class="sub-grid four-col" id="subsec-row3">
-
-    <?php
-    $subsec3 = [
-        'paid_med'          => 'PAID MED/CORP. (CARD)',
-        'deposit_card'      => 'DEPOSIT (CARD)',
-        'gift_cert_tips'    => 'GIFT CERT SOLD (TIPS)',
-        'cash_out_interest' => 'CASH OUT INTEREST (BOOKY)',
-    ];
-    foreach ($subsec3 as $sec => $label):
-        $secRows = $details[$sec] ?? [['item_name'=>'','amount'=>0]];
-    ?>
-    <div class="sub-col" data-section="<?= $sec ?>">
-      <div class="sub-col-title"><?= $label ?></div>
-      <div class="sub-col-hdr"><span>Name</span><span>Amount</span><span></span></div>
-      <div class="sub-rows">
-        <?php foreach ($secRows as $sr): ?>
-        <div class="sub-row">
-          <input class="sub-inp" type="text" placeholder="Enter name…" value="<?= htmlspecialchars($sr['item_name'] ?? '') ?>" oninput="subChanged('<?= $sec ?>')">
-          <input class="sub-inp num" type="number" step="0.01" placeholder="0.00" value="<?= (float)$sr['amount'] ?: '' ?>" oninput="subChanged('<?= $sec ?>')">
-          <button class="btn-del-row" onclick="delSubRow(this,'<?= $sec ?>')" style="margin:2px 4px">✕</button>
-        </div>
-        <?php endforeach; ?>
-      </div>
-      <button class="btn-add-row" onclick="addSubRow('<?= $sec ?>')">+ Add</button>
-      <div class="sub-footer">
-        <span>Total</span>
-        <span id="sub-tot-<?= $sec ?>">P<?= number_format(array_sum(array_column($secRows,'amount')),2) ?></span>
-      </div>
-    </div>
-    <?php endforeach; ?>
-
-  </div>
-</div>
+</div><!-- /.sr-main -->
 
 <!-- ══════════════════════════════════════════════════════════
      SUMMARY REPORT (existing fields — auto-fed from above)
@@ -976,124 +846,118 @@ include '../layout.php';
 <!-- ══════════════════════════════════════════════════════════
      SUMMARY REPORT — Dois Branch
 ════════════════════════════════════════════════════════════ -->
-</div><!-- /.sr-main -->
-
-<!-- Summary Report: LEFT column (CSS: .sr-split .sr-wrap { order:-1 }) -->
 <div class="sr-wrap">
 <div class="sr-card">
-  <div class="sr-title-row"><div class="sr-main-title">Summary Report</div></div>
-
-  <div class="sr-row for-row">
-    <div class="sr-label" style="text-align:left;flex:1">For</div>
-    <div class="sr-value-wrap"><span class="sr-input readout" style="font-size:.8rem"><?= date('n/j/Y', strtotime($fDate)) ?></span></div>
-  </div>
-
-  <!-- Green rows -->
+<div class="sr2-sumhead"><span>Summary report</span><span><?= date('D, M j, Y', strtotime($fDate)) ?></span></div>
+<div class="sx-4 sr2-g" >
+  <div class="sr2-gh">Sales build-up<span id="sr2-sum-gross"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">Gross Sales <span style="font-size:.65rem;opacity:.8">(auto: Grab + Cash out Interest + Gift Cert Sold + Advance Paid + Paid Med + Unpaid Med + Total Dine In − Service Charge)</span></div>
+    <div class="sr-label">Gross Sales <span style="font-size:.65rem;opacity:.7">(auto: Grab + Unpaid Med + Advance Paid + Dine-in Total − Service Charge + Marketing Pullout)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gross_sales" value="<?= $fmt($grossSalesCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row green">
-    <div class="sr-label">Service Charge</div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="service_charge" value="<?= $v('service_charge') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+    <div class="sr-label">Service Charge </div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="service_charge" value="<?= $v('service_charge') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
+</div>
+<div class="sx-3 sr2-g" >
+  <div class="sr2-gh">Swipe breakdown<span id="sr2-sum-swipe"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">POS Z reading <span style="font-size:.65rem;opacity:.8">(auto: Gross Sales + Marketing Pull Out)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="pos_z_reading" value="<?= $fmt($posZReadingCalc) ?>" readonly tabindex="-1"></div>
-  </div>
-  <div class="sr-row green">
-    <div class="sr-label">Total Swipe: <span style="font-size:.65rem;opacity:.8">(auto: Deposit + Late Payment + Maya + Paid Med)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="total_swipe" value="<?= $fmt($v('deposit_swipe_card')+$v('late_payment_card')+$v('maya_swipe')+$paidMedCalc) ?>" readonly tabindex="-1"></div>
-  </div>
-
-  <!-- Gray sub-rows under Total Swipe -->
-  <div class="sr-row gray-hdr">
-    <div class="sr-label">DEPOSIT SWIPE (CARD) <span style="font-size:.65rem;opacity:.7">(auto: Deposit (Card) + Gift Cert Sold (TIPS))</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="deposit_swipe_card" value="<?= $fmt($v('deposit_swipe_card')) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">Total Swipe: <span style="font-size:.65rem;opacity:.7">(auto: Deposit + Late Payment + Sales of the day Swipe)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="total_swipe" value="<?= $fmt($totalSwipeCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row gray-hdr">
-    <div class="sr-label">LATE PAYMENT (CARD) <span style="font-size:.65rem;opacity:.7">(auto from Late Payment sub-section)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="late_payment_card" value="<?= $fmt($v('late_payment_card')) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">DEPOSIT SWIPE <span style="font-size:.65rem;opacity:.7">(auto from Deposit box)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="deposit_swipe_card" value="<?= $fmt($depositCalc) ?>" readonly tabindex="-1"></div>
   </div>
-
-  <!-- Green Maya row -->
+  <div class="sr-row gray-hdr">
+    <div class="sr-label">LATE PAYMENT <span style="font-size:.65rem;opacity:.7">(auto from Late Payment box)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="late_payment_card" value="<?= $fmt($lateCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+</div>
+<div class="sx-2 sr2-g" >
+  <div class="sr2-gh neg">Less from Gross Sales → Net Sales<span id="sr2-sum-less"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">Sales of the day Swipe: (MAYA) <span style="font-size:.65rem;opacity:.7">(auto from Card/Swipe/QR total)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="maya_swipe" value="<?= $fmt($v('maya_swipe')) ?>" readonly tabindex="-1" style="color:#dc2626;font-weight:800"></div>
+    <div class="sr-label">Sales of the day Swipe: <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Card/Swipe)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="maya_swipe" value="<?= $fmt($cardSwipeCalc) ?>" readonly tabindex="-1"></div>
   </div>
-
-  <!-- Pink deduction rows -->
   <div class="sr-row pink-val">
-    <div class="sr-label">Unpaid Med (CREDIT) <span style="font-size:.65rem;opacity:.7">(auto from Unpaid/Credit)</span></div>
+    <div class="sr-label">Unpaid Med <span style="font-size:.65rem;opacity:.7">(auto from Unpaid Med/Corp. box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="unpaid_med_credit" value="<?= $fmt($unpaidMedCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Paid Med (CARD) <span style="font-size:.65rem;opacity:.7">(auto from Paid Med/Corp. sub-section)</span></div>
+    <div class="sr-label">Paid Med <span style="font-size:.65rem;opacity:.7">(auto from Paid Med/Corp. box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="paid_med_card" value="<?= $fmt($paidMedCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Advance Paid (APPIGO) <span style="font-size:.65rem;opacity:.7">(auto from Advance Payment)</span></div>
+    <div class="sr-label">Advance Paid <span style="font-size:.65rem;opacity:.7">(auto from Advance Paid box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="advance_paid_appigo" value="<?= $fmt($advancePaidCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Grab Sales: <span style="font-size:.65rem;opacity:.7">(auto from GRAB sub-section)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="grab_sales" value="<?= $fmt($grabCalc) ?>" readonly tabindex="-1"></div>
-  </div>
-  <div class="sr-row pink-val">
-    <div class="sr-label">G-Cash <span style="font-size:.65rem;opacity:.7">(auto from Palawan Pay)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gcash" value="<?= $fmt($gcashCalc) ?>" readonly tabindex="-1"></div>
-  </div>
-  <div class="sr-row pink-val">
-    <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from DINE IN Gift Cert.)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftCardCalc) ?>" readonly tabindex="-1"></div>
-  </div>
-  <div class="sr-row pink-val">
-    <div class="sr-label">Marketing Pull Out <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout)</span></div>
+    <div class="sr-label">Marketing Pullout <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Discount <span style="font-size:.65rem;opacity:.7">(auto from DINE IN Discount)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="discount" value="<?= $fmt($discountCalc) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">Grab Sales: <span style="font-size:.65rem;opacity:.7">(auto from Grab box)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="grab_sales" value="<?= $fmt($grabCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Bank Transfer/Cheque <span style="font-size:.65rem;opacity:.7">(auto from DINE IN)</span></div>
+    <div class="sr-label">G-Cash <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Gcash)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gcash" value="<?= $fmt($gcashCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Gift Cert. (Sold) <span style="font-size:.65rem;opacity:.7">(auto from Sold Gift Cert (TIPS) box)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_cert_sold_tips" value="<?= $fmt($giftSoldCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Gift Cert. (Sponsorship) <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Gift Cert. (AGODA))</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftSponsorCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Bank Transfer <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Bank Transfer)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="bank_transfer_cheque" value="<?= $fmt($bankTransferCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Cash out Interest (BOOKY) <span style="font-size:.65rem;opacity:.7">(auto from Cash out Interest sub-section)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="cash_out_interest" value="<?= $fmt($cashOutCalc) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">Personal Withdrawal </div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="personal_withdrawal" value="<?= $v('personal_withdrawal') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Gift Cert. Sold (TIPS) <span style="font-size:.65rem;opacity:.7">(auto from GC Sold)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_cert_sold_tips" value="<?= $fmt($giftCertSoldCalc) ?>" readonly tabindex="-1"></div>
+    <div class="sr-label">CA/Payroll </div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="ca_payroll" value="<?= $v('ca_payroll') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">PCF/Expenses <span style="font-size:.65rem;opacity:.7">(auto from Expenses)</span></div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="pcf_expenses" value="<?= $v('pcf_expenses') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+    <div class="sr-label">Discount <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Discount)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="discount" value="<?= $fmt($discountCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Other Expenses</div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="other_expenses" value="<?= $v('other_expenses') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+    <div class="sr-label">PCF/Expenses </div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="pcf_expenses" value="<?= $v('pcf_expenses') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
-
-  <!-- Net Sales -->
+  <div class="sr-row pink-val">
+    <div class="sr-label">Other Expenses </div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="other_expenses" value="<?= $v('other_expenses') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
+  </div>
+</div>
+<div class="sr2-hero">
   <div class="sr-row net">
     <div class="sr-label">Net Sales</div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_sales" value="<?= $fmt($v('net_sales')) ?>" readonly tabindex="-1"></div>
   </div>
-
-  <!-- COH -->
   <div class="sr-row coh">
     <div class="sr-label">COH(Cash on Hand)</div>
-    <div class="sr-value-wrap"><input type="number" step="0.01" class="sr-input" id="coh" value="<?= $v('coh') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-    <div class="sr-note" style="color:#cfd8ea">(cash sales only except SC)</div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="coh" value="<?= $v('coh') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
-
-  <!-- Short/Over -->
   <div class="sr-row short">
     <div class="sr-label">Short/Over</div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="short_over" value="<?= $fmt($v('short_over')) ?>" readonly tabindex="-1"></div>
     <div class="sr-note" style="color:#ffd8d8">(if "-" sign means short)</div>
+  </div>
+</div>
+
+  <!-- Remarks -->
+  <div class="sr-remarks sr2-rem">
+    <label for="remarks">Remarks</label>
+    <textarea id="remarks" rows="3" maxlength="5000" placeholder="Type any notes for this day here… (saves automatically)" <?= $restrictEdit ? 'readonly' : '' ?>><?= htmlspecialchars($vs('remarks')) ?></textarea>
   </div>
 </div>
 </div>
@@ -1102,7 +966,8 @@ include '../layout.php';
 
 <script>
 // ── AUTO-SAVE: every change saves by itself — no Save button / Enter needed ──
-window.addEventListener('load', function () {
+document.addEventListener('DOMContentLoaded', function () {
+  var __sb = document.querySelector('button[onclick="saveAll()"]'); if (__sb) __sb.style.visibility = 'visible';   // shown only if auto-save does NOT take over
   if (typeof saveAll !== 'function') return;
   if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
   const origToast = window.showToast;
@@ -1132,7 +997,7 @@ window.addEventListener('load', function () {
   document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) { clearTimeout(timer); run(); } });
   const sb = document.querySelector('button[onclick="saveAll()"]');
   if (sb) { const chip = document.createElement('span'); chip.textContent = '✓ Auto-save on';
-    chip.style.cssText = 'font-family:var(--font-m);font-size:.72rem;font-weight:700;color:var(--sr-main,var(--accent));padding:6px 10px';
+    chip.style.cssText = 'font-family:var(--font-m);font-size:.72rem;font-weight:700;color:var(--accent);padding:6px 10px';
     sb.replaceWith(chip); }
 });
 </script>
@@ -1141,6 +1006,25 @@ const FDATE  = '<?= $fDate ?>';
 const REPORT_LOCKED = <?= $restrictEdit ? 'true' : 'false' ?>;
 const REPORT_LOCKED_RAW = <?= $locked ? 'true' : 'false' ?>;
 const fmt    = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+// ── Amount boxes: live thousands separators (1,200) while typing; values are read with pf() ──
+const pf = v => parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
+function commaFmt(inp) {
+  const v = inp.value, pos = inp.selectionStart == null ? v.length : inp.selectionStart;
+  const left = v.slice(0, pos).replace(/[^0-9.]/g, '').length;
+  let t = v.replace(/[^0-9.\-]/g, '');
+  const neg = t.charAt(0) === '-'; t = t.replace(/-/g, '');
+  const i = t.indexOf('.');
+  let ip = i < 0 ? t : t.slice(0, i), dp = i < 0 ? '' : '.' + t.slice(i + 1).replace(/\./g, '').slice(0, 2);
+  ip = ip.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const out = (neg ? '-' : '') + ip + dp;
+  if (out === v) return;
+  inp.value = out;
+  let c = 0, np = out.length;
+  for (let k = 0; k < out.length; k++) { if (c === left) { np = k; break; } if (/[0-9.]/.test(out[k])) c++; }
+  try { inp.setSelectionRange(np, np); } catch (e) {}
+}
+document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.dataset.num && !t.readOnly) commaFmt(t); }, true);
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('input[data-num]').forEach(i => { if (i.value !== '') commaFmt(i); }));
 const gv     = id => parseFloat(String(document.getElementById(id)?.value ?? '').replace(/,/g,'')) || 0;
 const setVal = (id,v) => { const el=document.getElementById(id); if(el) el.value = v; };
 
@@ -1150,30 +1034,42 @@ function diCols(tr) {
   return {
     cash:                (float(inps[0])),
     palawan_pay:         (float(inps[1])),
-    card_swipe_qr:       (float(inps[2])),
-    unpaid_credit_name:  inps[3]?.value || '',
-    unpaid_credit_amount:(float(inps[4])),
+    bank_transfer_cheque:(float(inps[2])),
+    gift_card:           (float(inps[3])),
+    card_swipe_qr:       (float(inps[4])),
+    unpaid_credit_name:  '',
+    unpaid_credit_amount: 0,
     discount:            (float(inps[5])),
-    gift_card:           (float(inps[6])),
-    bank_transfer_cheque:(float(inps[7])),
-    cancelled_transactions:(float(inps[8])),
+    cancelled_transactions:(float(inps[6])),
   };
 }
-function float(inp) { return parseFloat(inp?.value) || 0; }
+function float(inp) { return pf(inp?.value) || 0; }
 
+// true when the saved Cash on Hand was typed by hand (differs from the Dine In Cash total)
+let COH_MANUAL = (function () {
+  let c = 0; document.querySelectorAll('#di-body tr').forEach(tr => { c += float(tr.querySelectorAll('input')[0]); });
+  const sv = gv('coh'); return sv > 0.005 && Math.abs(sv - c) > 0.005;
+})();
+(function () {
+  const el = document.getElementById('coh'); if (!el) return;
+  el.addEventListener('input', function () {
+    let c = 0; document.querySelectorAll('#di-body tr').forEach(tr => { c += float(tr.querySelectorAll('input')[0]); });
+    const v = el.value.trim();
+    COH_MANUAL = v !== '' && Math.abs((pf(v)) - c) > 0.005;
+  });
+})();
 function diChanged() {
-  let totCash=0,totPal=0,totCard=0,totUnpaid=0,totDisc=0,totGift=0,totBank=0,totCan=0;
+  let totCash=0,totPal=0,totCard=0,totDisc=0,totGift=0,totBank=0,totCan=0;
   document.querySelectorAll('#di-body tr').forEach(tr => {
     const c = diCols(tr);
     totCash   += c.cash; totPal += c.palawan_pay; totCard += c.card_swipe_qr;
-    totUnpaid += c.unpaid_credit_amount; totDisc += c.discount; totGift += c.gift_card;
+    totDisc += c.discount; totGift += c.gift_card;
     totBank   += c.bank_transfer_cheque; totCan += c.cancelled_transactions;
   });
-  const grand = totCash + totPal + totCard + totDisc + totGift + totBank;
+  const grand = totCash + totPal + totCard + totDisc + totGift + totBank;   // Excel TOTAL (cancelled not included)
   document.getElementById('di-tot-cash').textContent      = fmt(totCash);
   document.getElementById('di-tot-palawan').textContent   = fmt(totPal);
   document.getElementById('di-tot-card').textContent      = fmt(totCard);
-  document.getElementById('di-tot-unpaid').textContent    = fmt(totUnpaid);
   document.getElementById('di-tot-disc').textContent      = fmt(totDisc);
   document.getElementById('di-tot-gift').textContent      = fmt(totGift);
   document.getElementById('di-tot-bank').textContent      = fmt(totBank);
@@ -1181,29 +1077,25 @@ function diChanged() {
   document.getElementById('di-grand-total').textContent   = fmt(grand);
 
   // Auto-feed summary fields
-  setVal('unpaid_med_credit',    fmt(totUnpaid));
   setVal('discount',             fmt(totDisc));
   setVal('gift_card',            fmt(totGift));
   setVal('bank_transfer_cheque', fmt(totBank));
   setVal('gcash',                fmt(totPal));
   setVal('maya_swipe',           fmt(totCard));
-  // NOTE: COH (Cash on Hand) is NOT auto-filled — it is the actual physical
-  // cash counted by the cashier and must be entered manually.
+  // COH (Cash on Hand) is typed in by hand (the counted cash) — it is NOT filled from the Dine In Cash total.
   recalc();
 }
 
 function addDiRow() {
   const tr = document.createElement('tr');
   tr.innerHTML = `
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp txt di-inp-name" type="text" placeholder="Name"></td>
-    <td><input class="di-inp di-inp-amt" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
-    <td><input class="di-inp" type="number" step="0.01" placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
+    <td><input class="di-inp" type="text" inputmode="decimal" data-num="1"  placeholder="" oninput="diChanged()"></td>
     <td><button class="btn-del-row" onclick="delDiRow(this)">✕</button></td>`;
   document.getElementById('di-body').appendChild(tr);
 }
@@ -1217,32 +1109,19 @@ function delDiRow(btn) {
 function subChanged(sec) {
   const col = document.querySelector(`.sub-col[data-section="${sec}"]`);
   let tot = 0;
-  col.querySelectorAll('input[type=number]').forEach(i => tot += parseFloat(i.value)||0);
+  col.querySelectorAll('input[data-num]').forEach(i => tot += pf(i.value)||0);
   const totEl = document.getElementById(`sub-tot-${sec}`);
   if (totEl) totEl.textContent = 'P' + fmt(tot);
 
   // Auto-feed summary
-  if (sec === 'grab')              { setVal('grab_sales',         fmt(tot)); recalc(); }
-  if (sec === 'marketing_pullout') { setVal('marketing_pull_out', fmt(tot)); recalc(); }
-  if (sec === 'expenses')          { setVal('pcf_expenses',        fmt(tot)); recalc(); }
-  if (sec === 'late_payment')      { setVal('late_payment_card',   fmt(tot)); recalc(); }
-  if (sec === 'advance_payment')   { setVal('advance_paid_appigo', fmt(tot)); recalc(); }
-  if (sec === 'gc_sold')           { setVal('gift_cert_sold_tips', fmt(tot)); recalc(); }
-  if (sec === 'gift_cert_tips')    { setVal('gift_cert_sold_tips', fmt(tot)); recalcDepositSwipe(); }
+  if (sec === 'unpaid_med')        { setVal('unpaid_med_credit',   fmt(tot)); recalc(); }
   if (sec === 'paid_med')          { setVal('paid_med_card',       fmt(tot)); recalc(); }
-  if (sec === 'deposit_card')      { recalcDepositSwipe(); }
-  if (sec === 'cash_out_interest') { setVal('cash_out_interest',   fmt(tot)); recalc(); }
-}
-
-function recalcDepositSwipe() {
-  // DEPOSIT SWIPE (CARD) = DEPOSIT (CARD) sub-section + GIFT CERT SOLD (TIPS) sub-section
-  let depTot = 0, gcTot = 0;
-  const depCol = document.querySelector('.sub-col[data-section="deposit_card"]');
-  if (depCol) depCol.querySelectorAll('input[type=number]').forEach(i => depTot += parseFloat(i.value)||0);
-  const gcCol = document.querySelector('.sub-col[data-section="gift_cert_tips"]');
-  if (gcCol) gcCol.querySelectorAll('input[type=number]').forEach(i => gcTot += parseFloat(i.value)||0);
-  setVal('deposit_swipe_card', fmt(depTot + gcTot));
-  recalc();
+  if (sec === 'advance_payment')   { setVal('advance_paid_appigo', fmt(tot)); recalc(); }
+  if (sec === 'grab')              { setVal('grab_sales',          fmt(tot)); recalc(); }
+  if (sec === 'marketing_pullout') { setVal('marketing_pull_out',  fmt(tot)); recalc(); }
+  if (sec === 'late_payment')      { setVal('late_payment_card',   fmt(tot)); recalc(); }
+  if (sec === 'deposit_card')      { setVal('deposit_swipe_card',  fmt(tot)); recalc(); }
+  if (sec === 'gc_sold')           { setVal('gift_cert_sold_tips', fmt(tot)); recalc(); }
 }
 
 function addSubRow(sec) {
@@ -1252,8 +1131,8 @@ function addSubRow(sec) {
   div.className = 'sub-row';
   div.innerHTML = `
     <input class="sub-inp" type="text" placeholder="Enter name…" oninput="subChanged('${sec}')">
-    <input class="sub-inp num" type="number" step="0.01" placeholder="0.00" oninput="subChanged('${sec}')">
-    <button class="btn-del-row" onclick="delSubRow(this,'${sec}')" style="margin:2px 4px">✕</button>`;
+    <input class="sub-inp num" type="text" inputmode="decimal" data-num="1" placeholder="0.00" oninput="subChanged('${sec}')">
+    <button class="sx-1 btn-del-row" onclick="delSubRow(this,'${sec}')" >✕</button>`;
   rows.appendChild(div);
 }
 
@@ -1264,27 +1143,21 @@ function delSubRow(btn, sec) {
 
 // ── Summary recalc ─────────────────────────────────────────
 function recalc() {
-  // Total Swipe = Deposit + Late Payment + Maya + Paid Med (CARD)
-  const totalSwipe = gv('deposit_swipe_card') + gv('late_payment_card') + gv('maya_swipe') + gv('paid_med_card');
+  // Total Swipe = Deposit + Late Payment + Sales of the day Swipe
+  const totalSwipe = gv('deposit_swipe_card') + gv('late_payment_card') + gv('maya_swipe');
   document.getElementById('total_swipe').value = fmt(totalSwipe);
 
-  // Total Dine In (grand total from DINE IN table)
+  // Total Dine-in (grand total from the DINE-IN table)
   const totalDineIn = parseFloat(String(document.getElementById('di-grand-total')?.textContent ?? '0').replace(/,/g,'')) || 0;
 
-  // Gross Sales = Grab + Cash out Interest + Gift Cert Sold + Advance Paid + Paid Med + Unpaid Med + Total Dine In - Service Charge
-  // NOTE: G-Cash is NOT added separately — it's the Dine In "Palawan Pay" column,
-  // already included inside Total Dine In. Adding it again would double-count it.
-  const grossSales = gv('grab_sales') + gv('cash_out_interest') + gv('gift_cert_sold_tips')
-                    + gv('advance_paid_appigo') + gv('paid_med_card') + gv('unpaid_med_credit')
-                    + totalDineIn - gv('service_charge');
+  // Excel: Gross Sales = Grab + Unpaid Med + Advance Paid + Total Dine-in - Service Charge + Marketing Pullout
+  const grossSales = gv('grab_sales') + gv('unpaid_med_credit') + gv('advance_paid_appigo')
+                    + totalDineIn - gv('service_charge') + gv('marketing_pull_out');
   document.getElementById('gross_sales').value = fmt(grossSales);
 
-  // POS Z Reading = Gross Sales + Marketing Pull Out
-  const posZReading = grossSales + gv('marketing_pull_out');
-  document.getElementById('pos_z_reading').value = fmt(posZReading);
-
-  // Net Sales = Gross Sales - Maya Swipe - all deductions (Marketing Pull Out already inside Gross Sales)
-  const netSales = gv('gross_sales')
+  // Excel: Net Sales = Gross - Sales of the day Swipe - Unpaid - Paid - Advance - Grab - G-Cash - GC Sponsorship
+  //        - Bank Transfer - Personal Withdrawal - CA/Payroll - Discount - PCF - Other - Marketing - Gift Cert Sold
+  const netSales = grossSales
                  - gv('maya_swipe')
                  - gv('unpaid_med_credit')
                  - gv('paid_med_card')
@@ -1292,13 +1165,14 @@ function recalc() {
                  - gv('grab_sales')
                  - gv('gcash')
                  - gv('gift_card')
-                 - gv('discount')
                  - gv('bank_transfer_cheque')
-                 - gv('cash_out_interest')
-                 - gv('gift_cert_sold_tips')
+                 - gv('personal_withdrawal')
+                 - gv('ca_payroll')
+                 - gv('discount')
                  - gv('pcf_expenses')
-                 - gv('other_expenses');
-
+                 - gv('other_expenses')
+                 - gv('marketing_pull_out')
+                 - gv('gift_cert_sold_tips');
   const shortOver = gv('coh') - netSales;
   document.getElementById('net_sales').value = fmt(netSales);
   const soEl = document.getElementById('short_over');
@@ -1325,14 +1199,14 @@ async function saveAll() {
   await fetch('dois_sales_report.php', {method:'POST',body:fd1});
 
   // 2. Save each sub-section
-  const allSecs = ['marketing_pullout','grab','expenses','late_payment','advance_payment','gc_sponsorship','gc_sold','paid_med','deposit_card','gift_cert_tips','cash_out_interest'];
+  const allSecs = ['grab','deposit_card','late_payment','unpaid_med','paid_med','advance_payment','marketing_pullout','gc_sold','gc_sponsorship'];
   for (const sec of allSecs) {
     const col = document.querySelector(`.sub-col[data-section="${sec}"]`);
     if (!col) continue;
     const rows = [];
     col.querySelectorAll('.sub-row').forEach(row => {
       const inps = row.querySelectorAll('input');
-      rows.push({ name: inps[0]?.value||'', amount: parseFloat(inps[1]?.value)||0 });
+      rows.push({ name: inps[0]?.value||'', amount: pf(inps[1]?.value)||0 });
     });
     const fd2 = new FormData();
     fd2.append('ajax_save_detail','1');
@@ -1347,17 +1221,19 @@ async function saveAll() {
   fd3.append('ajax_save','1');
   fd3.append('report_date', FDATE);
   fd3.append('cashier_name', document.getElementById('cashier_name')?.value || '');
-  ['gross_sales','service_charge','pos_z_reading','total_swipe',
+  fd3.append('remarks', document.getElementById('remarks')?.value || '');
+  ['gross_sales','service_charge','total_swipe',
    'deposit_swipe_card','late_payment_card','maya_swipe',
    'unpaid_med_credit','paid_med_card','advance_paid_appigo',
    'grab_sales','gcash','gift_card','marketing_pull_out','discount',
-   'bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips',
+   'bank_transfer_cheque','gift_cert_sold_tips','personal_withdrawal','ca_payroll',
    'pcf_expenses','other_expenses','coh'].forEach(id => fd3.append(id, gv(id)));
 
   const res  = await fetch('dois_sales_report.php', {method:'POST',body:fd3});
   const data = await res.json();
   if (data.ok) {
-    status.textContent = '✓ Saved'; status.style.color = 'var(--sr-main,var(--accent))';
+    status.textContent = '✓ Saved'; status.style.color = 'var(--accent)';
+    try { localStorage.setItem('dois_sales_saved', FDATE + '|' + Date.now()); } catch (e) {}   // tells an open Summary Report tab to refresh now
     showToast('✓ Sales report saved', 'success');
   } else {
     showToast('❌ ' + data.msg, 'error'); status.textContent = '❌ Error';
@@ -1432,7 +1308,232 @@ function showToast(msg, type) {
   setTimeout(() => t.remove(), 4000);
 }
 
-document.addEventListener('DOMContentLoaded', () => { diChanged(); recalcDepositSwipe(); recalc(); if (REPORT_LOCKED) lockPage(); });
+document.addEventListener('DOMContentLoaded', () => {
+  diChanged();
+  recalc();
+  if (REPORT_LOCKED) lockPage();
+});
+</script>
+<script>
+// Excel's Dine In block has merged cells, so copying it gives blank "spacer" cells after Card/Swipe and after
+// Discount (Cash | GCash | Card | _ | Discount | _ | Gift). When a 7-column block like that is pasted at the
+// first column, drop the two spacer columns so every number lands under its own heading.
+function dineInFixMerged(data) {
+  // Excel's Dois Dine-in block has merged cells: Cash | _ | Gcash | _ | Bank | Gift | Card | _ | Discount (9 columns).
+  // Drop the blank spacer columns so every number lands under its own heading.
+  if (!data.length || data.some(r => r.length !== 9)) return data;
+  if (data.some(r => [1,3,7].some(i => String(r[i]).trim() !== ''))) return data;
+  return data.map(r => [r[0], r[2], r[4], r[5], r[6], r[8], '']);
+}
+</script>
+<script>
+// ── Excel-style paste: copy several cells in Excel / Google Sheets, paste into any box,
+//    and the values spread across the columns and down the rows (new rows are added). ──
+(function () {
+  function ctx(el) {
+    const sub = el.closest('.sub-row');
+    if (sub) {
+      const col = sub.closest('.sub-col'); const sec = col && col.dataset.section;
+      return { rows: () => [...col.querySelectorAll('.sub-rows .sub-row')], add: () => addSubRow(sec), row: sub };
+    }
+    const tr = el.closest('tbody tr'), table = el.closest('table');
+    if (!tr || !table) return null;
+    const body = tr.parentElement;
+    let add = null;
+    if (table.id === 'di-table') add = () => addDiRow();
+    else return null;
+    return { rows: () => [...body.querySelectorAll('tr')], add, row: tr };
+  }
+  const cellsOf = row => [...row.querySelectorAll('input,textarea')].filter(i => !['button','hidden'].includes(i.type) && !i.readOnly && !i.disabled);
+  function put(inp, val) {
+    val = String(val).trim();
+    if (inp.dataset.num) {
+      const n = parseFloat(val.replace(/[^0-9.\-]/g, ''));
+      if (val === '') inp.value = ''; else if (isFinite(n)) inp.value = n; else return;
+    } else inp.value = val;
+    inp.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+  document.addEventListener('paste', function (ev) {
+    const el = ev.target;
+    if (!el || !el.matches || !el.matches('input,textarea') || el.readOnly || el.disabled) return;
+    if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
+    const c = ctx(el); if (!c) return;
+    const text = (ev.clipboardData || window.clipboardData).getData('text');
+    if (!text || (text.indexOf('\t') < 0 && !/\r?\n./.test(text))) return;   // single value → normal paste
+    let data = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+    ev.preventDefault();
+    const r0 = c.rows().indexOf(c.row), c0 = cellsOf(c.row).indexOf(el);
+    if (r0 < 0 || c0 < 0) return;
+    if (c0 === 0 && el.closest('#di-table')) data = dineInFixMerged(data);
+    data.forEach(function (line, i) {
+      let rows = c.rows();
+      while (rows.length <= r0 + i) { c.add(); const n = c.rows(); if (n.length === rows.length) return; rows = n; }
+      const cells = cellsOf(rows[r0 + i]);
+      line.forEach((v, j) => { if (cells[c0 + j]) put(cells[c0 + j], v); });
+    });
+    if (typeof showToast === 'function') showToast('✓ Pasted ' + data.length + ' row' + (data.length > 1 ? 's' : ''), 'success');
+  });
+})();
+</script>
+<div id="xlFill" title="Drag to fill down / up / across"></div>
+<script>
+// ── Excel-style cell selection + fill handle ─────────────────────────────────────
+//  • drag across boxes to select a block (blue)      • Ctrl+C copies it, Ctrl+V pastes at the top-left
+//  • Delete clears the block                         • drag the little blue square to copy/fill cells
+(function () {
+  if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
+  const handle = document.getElementById('xlFill');
+  const cellsOf = row => [...row.querySelectorAll('input')].filter(i => !['button','hidden','checkbox','radio','date'].includes(i.type) && !i.readOnly && !i.disabled);
+  function gridOf(el) {
+    if (!el || !el.closest) return null;
+    const sub = el.closest('.sub-row');
+    if (sub) { const col = sub.closest('.sub-col'), sec = col.dataset.section;
+      return { key:'sub:'+sec, rows:() => [...col.querySelectorAll('.sub-rows .sub-row')], add:() => addSubRow(sec), after:() => subChanged(sec), rowOf:e => e.closest('.sub-row') }; }
+    const table = el.closest('table.di-table'); if (!table || !el.closest('tbody')) return null;
+    const body = table.querySelector('tbody'), isDi = table.id === 'di-table', sec = table.dataset.section;
+    if (!isDi) return null;
+    return { key:'di', rows:() => [...body.querySelectorAll('tr')], add:() => addDiRow(), after:() => diChanged(), rowOf:e => e.closest('tr') };
+  }
+  const pos = (g, el) => { const row = g.rowOf(el), rows = g.rows(), r = rows.indexOf(row); return r < 0 ? null : { r, c: cellsOf(row).indexOf(el) }; };
+  const cellAt = (g, r, c) => { const rows = g.rows(); if (r < 0 || r >= rows.length) return null; return cellsOf(rows[r])[c] || null; };
+  function setVal(inp, v) {
+    v = v == null ? '' : String(v).trim();
+    if (inp.dataset.num) { if (v === '') inp.value = ''; else { const neg = /^\(.*\)$/.test(v) || /^-/.test(v); const n = parseFloat(v.replace(/[^0-9.]/g,'')); if (!isFinite(n)) return; inp.value = neg ? -n : n; } }
+    else inp.value = v;
+    inp.dispatchEvent(new Event('input', {bubbles:true}));
+  }
+  let sel = null, multi = false, down = null, fill = null, pv = [];
+  const clearMarks = () => document.querySelectorAll('.xl-sel,.xl-selhi,.xl-pv').forEach(e => e.classList.remove('xl-sel','xl-selhi','xl-pv'));
+  function range(a, b) { return { r1:Math.min(a.r,b.r), r2:Math.max(a.r,b.r), c1:Math.min(a.c,b.c), c2:Math.max(a.c,b.c) }; }
+  function paint() {
+    clearMarks(); if (!sel) { handle.style.display = 'none'; return; }
+    const {g, r1, r2, c1, c2} = sel; let last = null;
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { const e = cellAt(g, r, c); if (e) { e.classList.add('xl-sel'); last = e; } }
+    if (!multi) { const f = cellAt(g, r1, c1); if (f) f.classList.add('xl-selhi'); }
+    placeHandle(last);
+  }
+  function placeHandle(last) {
+    if (!last || !last.offsetParent) { handle.style.display = 'none'; return; }
+    const b = last.getBoundingClientRect();
+    handle.style.left = (b.right - 5) + 'px'; handle.style.top = (b.bottom - 5) + 'px'; handle.style.display = 'block';
+  }
+  const refresh = () => { if (sel) { const l = cellAt(sel.g, sel.r2, sel.c2); placeHandle(l); } };
+  window.addEventListener('scroll', refresh, true); window.addEventListener('resize', refresh);
+
+  function hit(x, y, g) {
+    let t = document.elementFromPoint(x, y); if (!t) return null;
+    if (t === handle) return null;
+    let inp = t.matches && t.matches('input') ? t : null;
+    if (!inp) { const host = t.closest('td,.sub-row'); if (host) { const arr = cellsOf(host.matches('td') ? host.parentElement : host); inp = host.matches('td') ? (host.querySelector('input') && cellsOf(host)[0]) : arr[0]; } }
+    if (!inp) return null;
+    const g2 = gridOf(inp); if (!g2 || g2.key !== g.key) return null;
+    return { el: inp, p: pos(g2, inp) };
+  }
+
+  document.addEventListener('mousedown', function (ev) {
+    if (ev.button !== 0) return;
+    if (ev.target === handle) {
+      if (!sel) return; ev.preventDefault();
+      fill = { g: sel.g, src: {...sel}, to: null }; document.body.classList.add('xl-dragging'); return;
+    }
+    const inp = ev.target.closest && ev.target.closest('input'); const g = inp && gridOf(inp);
+    if (!g || !cellsOf(g.rowOf(inp)).includes(inp)) { sel = null; multi = false; paint(); return; }
+    const p = pos(g, inp); if (!p) return;
+    down = { g, p, el: inp, moved: false };
+    sel = { g, r1:p.r, r2:p.r, c1:p.c, c2:p.c }; multi = false; paint();
+  }, true);
+
+  document.addEventListener('mousemove', function (ev) {
+    if (fill) {
+      const g = fill.g, rows = g.rows(), src = fill.src;
+      // find target row / col under pointer; below the last row → extra rows
+      let tr = src.r2, tc = src.c2;
+      const lastCell = cellAt(g, rows.length - 1, 0), lb = lastCell ? lastCell.getBoundingClientRect() : null;
+      let h = hit(ev.clientX, ev.clientY, g);
+      if (h) { tr = h.p.r; tc = h.p.c; }
+      else if (lb && ev.clientY > lb.bottom) { const rh = Math.max(20, lb.height); tr = rows.length - 1 + Math.ceil((ev.clientY - lb.bottom) / rh); tc = src.c2; }
+      // choose the axis with the bigger move
+      const dr = tr > src.r2 ? tr - src.r2 : (tr < src.r1 ? src.r1 - tr : 0), dc = tc > src.c2 ? tc - src.c2 : (tc < src.c1 ? src.c1 - tc : 0);
+      fill.to = (dr >= dc) ? { r: tr, c: null } : { r: null, c: tc };
+      document.querySelectorAll('.xl-pv').forEach(e => e.classList.remove('xl-pv'));
+      const R = fill.to.r != null ? [Math.min(src.r1, tr), Math.max(src.r2, tr)] : [src.r1, src.r2];
+      const C = fill.to.c != null ? [Math.min(src.c1, tc), Math.max(src.c2, tc)] : [src.c1, src.c2];
+      for (let r = R[0]; r <= Math.min(R[1], rows.length - 1); r++) for (let c = C[0]; c <= C[1]; c++) { const e = cellAt(g, r, c); if (e && !e.classList.contains('xl-sel')) e.classList.add('xl-pv'); }
+      fill.R = R; fill.C = C; return;
+    }
+    if (!down || !(ev.buttons & 1)) return;
+    const h = hit(ev.clientX, ev.clientY, down.g);
+    if (!h || (h.p.r === down.p.r && h.p.c === down.p.c && !down.moved)) return;
+    if (!down.moved) { down.moved = true; multi = true; document.body.classList.add('xl-dragging'); try { document.activeElement.blur(); } catch (e) {} }
+    const rg = range(down.p, h.p); sel = { g: down.g, ...rg }; paint(); window.getSelection().removeAllRanges();
+  }, true);
+
+  document.addEventListener('mouseup', function () {
+    if (fill) {
+      const f = fill; fill = null; document.body.classList.remove('xl-dragging'); document.querySelectorAll('.xl-pv').forEach(e => e.classList.remove('xl-pv'));
+      if (f.R && f.C) doFill(f);
+      return;
+    }
+    if (down) { document.body.classList.remove('xl-dragging'); down = null; }
+  }, true);
+
+  function valuesOf(g, r1, r2, c1, c2) { const out = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) { const e = cellAt(g, r, c); row.push(e ? e.value : ''); } out.push(row); } return out; }
+  function doFill(f) {
+    const g = f.g, s = f.src, [R1, R2] = f.R, [C1, C2] = f.C;
+    const srcVals = valuesOf(g, s.r1, s.r2, s.c1, s.c2), nr = srcVals.length, nc = srcVals[0].length;
+    // make sure the rows exist
+    for (let guard = 0; g.rows().length <= R2 && guard < 200; guard++) { const before = g.rows().length; g.add(); if (g.rows().length === before) break; }
+    // numeric series: 2+ numeric cells in a column continue the step (like Excel)
+    const colSeries = c => { if (nr < 2) return null; const v = srcVals.map(r => parseFloat(String(r[c]).replace(/,/g,''))); if (v.some(x => !isFinite(x))) return null; const st = v[1] - v[0]; for (let i = 2; i < v.length; i++) if (Math.abs(v[i] - v[i-1] - st) > 1e-9) return null; return { v, st }; };
+    for (let r = R1; r <= R2; r++) for (let c = C1; c <= C2; c++) {
+      if (r >= s.r1 && r <= s.r2 && c >= s.c1 && c <= s.c2) continue;
+      const e = cellAt(g, r, c); if (!e) continue;
+      const dr = r - s.r1, dc = c - s.c1; const ri = ((dr % nr) + nr) % nr, ci = ((dc % nc) + nc) % nc;
+      let val = srcVals[ri][ci];
+      if (f.to && f.to.r != null && c >= s.c1 && c <= s.c2) { const ser = colSeries(ci); if (ser) val = ser.v[0] + ser.st * dr; }
+      setVal(e, val);
+    }
+    sel = { g, r1: Math.min(s.r1, R1), r2: Math.max(s.r2, R2), c1: Math.min(s.c1, C1), c2: Math.max(s.c2, C2) }; multi = true; paint(); g.after();
+    if (typeof showToast === 'function') showToast('✓ Filled', 'success');
+  }
+
+  document.addEventListener('focusin', function (ev) {
+    if (down || fill) return;
+    const g = gridOf(ev.target); if (!g) return; const p = pos(g, ev.target); if (!p || p.c < 0) return;
+    if (multi && sel && sel.g.key === g.key && p.r >= sel.r1 && p.r <= sel.r2 && p.c >= sel.c1 && p.c <= sel.c2) return;
+    sel = { g, r1:p.r, r2:p.r, c1:p.c, c2:p.c }; multi = false; paint();
+  });
+
+  const tsv = () => valuesOf(sel.g, sel.r1, sel.r2, sel.c1, sel.c2).map(r => r.join('\t')).join('\n');
+  document.addEventListener('keydown', function (ev) {
+    if (!sel || !multi) return;
+    const k = ev.key.toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && (k === 'c' || k === 'x')) {
+      ev.preventDefault(); const t = tsv();
+      const done = () => { if (typeof showToast === 'function') showToast('✓ Copied — paste into Excel', 'success'); if (k === 'x') clearSel(); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, () => legacy(t, done)); else legacy(t, done);
+    } else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); clearSel(); }
+    else if (k === 'escape') { sel = null; multi = false; paint(); }
+  }, true);
+  function legacy(t, done) { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) {} ta.remove(); }
+  function clearSel() { for (let r = sel.r1; r <= sel.r2; r++) for (let c = sel.c1; c <= sel.c2; c++) { const e = cellAt(sel.g, r, c); if (e) setVal(e, ''); } sel.g.after(); }
+
+  // paste while a block is selected (focus is not inside a box)
+  document.addEventListener('paste', function (ev) {
+    if (!sel || !multi) return;
+    const a = document.activeElement; if (a && a.matches && a.matches('input,textarea') && !a.closest('.xl-sel')) return;
+    const text = (ev.clipboardData || window.clipboardData).getData('text'); if (!text) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    const g = sel.g; let data = text.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(l => l.split('\t'));
+    if (g.key === 'di' && sel.c1 === 0) data = dineInFixMerged(data);
+    if (data.length === 1 && data[0].length === 1) { for (let r = sel.r1; r <= sel.r2; r++) for (let c = sel.c1; c <= sel.c2; c++) { const e = cellAt(g, r, c); if (e) setVal(e, data[0][0]); } }
+    else data.forEach((line, i) => {
+      for (let guard = 0; g.rows().length <= sel.r1 + i && guard < 5; guard++) { const b = g.rows().length; g.add(); if (g.rows().length === b) break; }
+      line.forEach((v, j) => { const e = cellAt(g, sel.r1 + i, sel.c1 + j); if (e) setVal(e, v); });
+    });
+    g.after(); if (typeof showToast === 'function') showToast('✓ Pasted', 'success'); paint();
+  }, true);
+})();
 </script>
 </body>
 </html>
