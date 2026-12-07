@@ -139,11 +139,10 @@ if (isset($_GET['export_csv'])) {
         'report_date'           => 'Date',
         'pos_reading'           => 'POS Reading',
         'cash'                  => 'Cash',
-        'short_over'            => 'Short / Over',
         'tips'                  => 'Tips',
-        'vat_exemption'         => 'VAT Exemption',
-        'net_gross_sales'       => 'Net Gross Sales',
+        'vat_exemption'         => 'VAT-Exemption Discount',
         'gross_sales'           => 'Gross Sales',
+        'net_gross_sales'       => 'Gross Sales (less: marketing pull out; add: vat-exemption discount)',
         'sales_of_day_swipe'    => 'Sales of the Day (Swipe)',
         'cancelled_transaction' => 'Cancelled Transaction',
         'unpaid_staff'          => 'Unpaid — Staff',
@@ -153,8 +152,8 @@ if (isset($_GET['export_csv'])) {
         'advance_payment'       => 'Advance Payment',
         'grab'                  => 'Grab',
         'gcash'                 => 'GCash',
-        'gc_sold'               => 'GC Sold',
-        'gc_sponsorship'        => 'GC Sponsorship',
+        'gc_sold'               => 'Gift Cert — Sold',
+        'gc_sponsorship'        => 'Gift Cert — Sponsorship',
         'bank_transfer'         => 'Bank Transfer',
         'discounted'            => 'Discounted',
         'personal'              => 'Personal',
@@ -167,6 +166,7 @@ if (isset($_GET['export_csv'])) {
         'pcf'                   => 'PCF',
         'other_expenses'        => 'Other Expenses',
         'total_deductions'      => 'Total Deductions',
+        'short_over'            => 'Short / Over',
         'total_swipe'           => 'Total Swipe',
         'other_deposits'        => 'Other Deposits',
         'remarks'               => 'Remarks',
@@ -276,7 +276,7 @@ try {
 // Map: summary column => sales-report source (either a column name or a computed key above)
 $SALES_MAP = [
     'pos_reading'           => 'z_reading_gross',
-    'cash'                  => '_cash_total',
+    'cash'                  => 'coh',            // Excel: CASH = cash on hand (COH)
     'sales_of_day_swipe'    => 'maya_swipe',
     'cancelled_transaction' => '_cancelled_total',
     'unpaid_staff'          => 'unpaid_med_credit',
@@ -292,7 +292,6 @@ $SALES_MAP = [
     'discounted'            => 'discount',
     'personal'              => 'personal_withdrawal',
     'payroll'               => 'ca_payroll',
-    'service_charge_pos'    => 'service_charge',
     'service_charge_depo'   => 'service_charge',
     'pcf'                   => 'pcf_expenses',
     'other_expenses'        => 'other_expenses',
@@ -318,7 +317,7 @@ try {
 // under Total Swipe's column, etc).
 $COLS = [
     'pos_reading','cash','pos_cash_diff','tips','vat_exemption',
-    'net_gross_sales','gross_sales',
+    'gross_sales','net_gross_sales',
     'sales_of_day_swipe','cancelled_transaction','unpaid_staff','unpaid_mam',
     'marketing_pull_out','late_payment','advance_payment','grab','gcash',
     'gc_sold','gc_sponsorship','bank_transfer','discounted','personal',
@@ -326,6 +325,9 @@ $COLS = [
     'cancelled_sc','service_charge_depo','pcf','other_expenses',
     'total_deductions','short_over','total_swipe','other_deposits'
 ];
+// Columns the Excel keeps hidden (Cash, POS−Cash Short/Over, Tips, Personal, Cash Advance, Payroll, Commi Fund).
+// They are still saved and used by the formulas; use the "Show hidden columns" button to see them.
+$HIDCOLS = ['cash','pos_cash_diff','tips','personal','cash_advance','payroll','commi_fund'];
 
 $pageTitle  = 'Dois Summary Report';
 $activePage = 'dois_summary';
@@ -360,6 +362,7 @@ include '../layout.php';
   </select>
   
   <button type="button" class="btn btn-primary btn-sm" onclick="saveAll()">💾 Save All</button>
+  <button type="button" class="btn btn-ghost btn-sm" id="toggleHid" onclick="toggleHidden()">👁 Show hidden columns</button>
   <a href="#" class="btn btn-ghost btn-sm dx-6" onclick="downloadCSV(event)">⬇ Download CSV</a>
 </form>
 
@@ -376,40 +379,15 @@ include '../layout.php';
 <div class="scroll-hint">← Scroll horizontally to see all columns →</div>
 <table class="sr-table" id="srt">
   <thead>
-    <tr class="grp-row">
-      <th class="th-date"></th>
-      <!-- POS / CASH -->
-      <th colspan="2" class="g-income">POS / CASH</th>
-      <th colspan="1" class="g-calc">AUTO</th>
-      <!-- INCOME -->
-      <th colspan="4" class="g-income">INCOME</th>
-      <!-- INCOME / COLLECTIONS -->
-      <th colspan="9" class="g-income">INCOME / COLLECTIONS</th>
-      <!-- DEDUCTIONS -->
-      <th colspan="13" class="g-deduct">DEDUCTIONS</th>
-      <!-- AUTO-CALCULATED -->
-      <th colspan="2" class="g-calc">AUTO-CALCULATED</th>
-      <!-- TOTAL SWIPE -->
-      <th colspan="1" class="g-income">TOTAL SWIPE</th>
-      <!-- OTHER -->
-      <th colspan="1" class="g-income">OTHER</th>
-      <!-- NOTES -->
-      <th colspan="1" class="g-text">NOTES</th>
-      <th class="th-act"></th>
-    </tr>
     <tr>
       <th class="th-date">DATE</th>
-      <!-- POS / CASH -->
       <th class="g-income col-num">POS READING</th>
-      <th class="g-income col-num">CASH</th>
-      <!-- AUTO -->
-      <th class="g-calc col-num">SHORT / OVER</th>
-      <!-- INCOME -->
-      <th class="g-income col-num">TIPS</th>
-      <th class="g-income col-num">VAT EXEMPTION</th>
-      <th class="g-calc col-num">NET GROSS SALES</th>
+      <th class="g-income col-num col-hid">CASH</th>
+      <th class="g-calc col-num col-hid">SHORT / OVER (POS − CASH)</th>
+      <th class="g-income col-num col-hid">TIPS</th>
+      <th class="g-income col-num">VAT-EXEMPTION DISCOUNT</th>
       <th class="g-calc col-num">GROSS SALES</th>
-      <!-- COLLECTIONS -->
+      <th class="g-calc col-num" title="Gross Sales, less: marketing pull out; add: vat-exemption discount">NET GROSS SALES</th>
       <th class="g-income col-num">SALES OF THE DAY (SWIPE)</th>
       <th class="g-deduct col-num">CANCELLED TRANSACTION</th>
       <th class="g-deduct col-num">UNPAID — STAFF</th>
@@ -419,28 +397,23 @@ include '../layout.php';
       <th class="g-income col-num">ADVANCE PAYMENT</th>
       <th class="g-income col-num">GRAB</th>
       <th class="g-income col-num">GCASH</th>
-      <!-- DEDUCTIONS -->
-      <th class="g-deduct col-num">GC SOLD</th>
-      <th class="g-deduct col-num">GC SPONSORSHIP</th>
+      <th class="g-deduct col-num">GIFT CERT · SOLD</th>
+      <th class="g-deduct col-num">GIFT CERT · SPONSORSHIP</th>
       <th class="g-income col-num">BANK TRANSFER</th>
       <th class="g-deduct col-num">DISCOUNTED</th>
-      <th class="g-deduct col-num">PERSONAL</th>
-      <th class="g-deduct col-num">CASH ADVANCE</th>
-      <th class="g-deduct col-num">PAYROLL</th>
-      <th class="g-deduct col-num">COMMI FUND</th>
+      <th class="g-deduct col-num col-hid">PERSONAL</th>
+      <th class="g-deduct col-num col-hid">CASH ADVANCE</th>
+      <th class="g-deduct col-num col-hid">PAYROLL</th>
+      <th class="g-deduct col-num col-hid">COMMI FUND</th>
       <th class="g-deduct col-num">SERVICE CHARGE (POS READING)</th>
       <th class="g-deduct col-num">CANCELLED SC</th>
       <th class="g-calc col-num">SERVICE CHARGE (FOR DEPO)</th>
       <th class="g-calc col-num">PCF</th>
       <th class="g-deduct col-num">OTHER EXPENSES</th>
-      <!-- AUTO-CALCULATED -->
       <th class="g-calc col-num">TOTAL DEDUCTIONS</th>
       <th class="g-calc col-num">SHORT / OVER</th>
-      <!-- TOTAL SWIPE — user input -->
       <th class="g-income col-num">TOTAL SWIPE</th>
-      <!-- OTHER -->
       <th class="g-income col-num">OTHER DEPOSITS</th>
-      <!-- NOTES -->
       <th class="g-text col-txt">REMARKS</th>
       <th class="th-act">SAVE</th>
     </tr>
@@ -509,20 +482,13 @@ include '../layout.php';
       <span class="sdot <?=$saved?'ok':($fromSR?'auto':'new')?>" id="dot_<?=$rid?>" title="<?=$fromSR?'Auto-filled from Sales Report — click Save to lock in':''?>"></span>
     </td>
 
-    <!-- POS / CASH -->
     <?= $inp('pos_reading','g-income') ?>
-    <?= $inp('cash','g-income') ?>
-    <!-- AUTO: Short/Over (POS - CASH) — display only, not saved -->
-    <td class="g-calc"><input type="number" step="0.01" class="sri calc" data-col="pos_cash_diff" data-row="<?=$rid?>" readonly tabindex="-1" placeholder=""></td>
-    <!-- INCOME -->
-    <?= $inp('tips','g-income') ?>
-    <!-- VAT Exemption (Inputable) — manual field, independent from Marketing Pull-Out -->
+    <?= $inp('cash','g-income col-hid') ?>
+    <td class="g-calc col-hid"><input type="number" step="0.01" class="sri calc" data-col="pos_cash_diff" data-row="<?=$rid?>" readonly tabindex="-1" placeholder=""></td>
+    <?= $inp('tips','g-income col-hid') ?>
     <?= $inp('vat_exemption','g-income') ?>
-    <!-- AUTO: Net Gross Sales = Gross Sales - Marketing (Inputable) + VAT Exemption (Inputable) -->
-    <td class="g-calc"><input type="number" step="0.01" class="sri calc" data-col="net_gross_sales" data-row="<?=$rid?>" readonly tabindex="-1" value="<?=$dvNetGrossSales?>" placeholder=""></td>
-    <!-- AUTO: Gross Sales -->
     <?= $inp('gross_sales','g-calc') ?>
-    <!-- COLLECTIONS -->
+    <td class="g-calc"><input type="number" step="0.01" class="sri calc" data-col="net_gross_sales" data-row="<?=$rid?>" readonly tabindex="-1" value="<?=$dvNetGrossSales?>" placeholder=""></td>
     <?= $inp('sales_of_day_swipe','g-income') ?>
     <?= $inp('cancelled_transaction','g-deduct') ?>
     <?= $inp('unpaid_staff','g-deduct') ?>
@@ -532,26 +498,22 @@ include '../layout.php';
     <?= $inp('advance_payment','g-income') ?>
     <?= $inp('grab','g-income') ?>
     <?= $inp('gcash','g-income') ?>
-    <!-- DEDUCTIONS -->
     <?= $inp('gc_sold','g-deduct') ?>
     <?= $inp('gc_sponsorship','g-deduct') ?>
     <?= $inp('bank_transfer','g-income') ?>
     <?= $inp('discounted','g-deduct') ?>
-    <?= $inp('personal','g-deduct') ?>
-    <?= $inp('cash_advance','g-deduct') ?>
-    <?= $inp('payroll','g-deduct') ?>
-    <?= $inp('commi_fund','g-deduct') ?>
+    <?= $inp('personal','g-deduct col-hid') ?>
+    <?= $inp('cash_advance','g-deduct col-hid') ?>
+    <?= $inp('payroll','g-deduct col-hid') ?>
+    <?= $inp('commi_fund','g-deduct col-hid') ?>
     <?= $inp('service_charge_pos','g-deduct') ?>
     <?= $inp('cancelled_sc','g-deduct') ?>
     <?= $inp('service_charge_depo','g-calc') ?>
-    <?= $inp('pcf','g-deduct') ?>
+    <?= $inp('pcf','g-calc') ?>
     <?= $inp('other_expenses','g-deduct') ?>
-    <!-- AUTO-CALCULATED -->
     <?= $inp('total_deductions','g-calc') ?>
     <?= $inp('short_over','g-calc') ?>
-    <!-- TOTAL SWIPE -->
     <?= $inp('total_swipe','g-income') ?>
-    <!-- OTHER -->
     <?= $inp('other_deposits','g-income') ?>
     <!-- NOTES -->
     <td class="g-text"><input type="text" class="sri txt" data-col="remarks" data-row="<?=$rid?>" value="<?=htmlspecialchars($row['remarks']??'')?>" placeholder="…" oninput="changed(this)"></td>
@@ -569,7 +531,7 @@ include '../layout.php';
     <tr>
       <td class="tfl">TOTAL</td>
       <?php foreach ($COLS as $col): ?>
-      <td id="tot_<?=$col?>">—</td>
+      <td id="tot_<?=$col?>"<?= in_array($col, $HIDCOLS, true) ? ' class="col-hid"' : '' ?>>—</td>
       <?php endforeach; ?>
       <td>—</td><!-- remarks -->
       <td class="tfl"></td>
@@ -672,12 +634,12 @@ function recalc(rid, editedCol) {
     pcdEl.classList.toggle('neg', !!(pos || gv(rid,'cash')) && firstSO < 0);
   }
 
-  // GROSS SALES (F) = POS Reading - Cancelled Transaction - Tips
-  // Excel: =B4-H4-E4
+  // GROSS SALES = POS Reading - Cancelled Transaction
+  // Excel: =B4-J4
   if (!preserveSR) {
-    const gs = pos - gv(rid,'cancelled_transaction') - gv(rid,'tips');
+    const gs = pos - gv(rid,'cancelled_transaction');
     const gsEl = document.querySelector(`#${rid} [data-col="gross_sales"]`);
-    if (gsEl && editedCol !== 'gross_sales') gsEl.value = (pos || gv(rid,'cancelled_transaction') || gv(rid,'tips')) ? gs.toFixed(2) : '';
+    if (gsEl && editedCol !== 'gross_sales') gsEl.value = (pos || gv(rid,'cancelled_transaction')) ? gs.toFixed(2) : '';
   }
 
   // NET GROSS SALES = Gross Sales − Marketing Pull-Out + VAT Exemption (Inputable)
@@ -692,13 +654,7 @@ function recalc(rid, editedCol) {
     if (ngsEl) ngsEl.value = (grossForNGS || marketingPullOut || vatEx) ? ngs.toFixed(2) : '';
   }
 
-  // SERVICE CHARGE FOR DEPO (Z) = Service Charge POS - Cancelled SC
-  // Excel: =X4-Y4
-  if (!preserveSR) {
-    const scDepo = gv(rid,'service_charge_pos') - gv(rid,'cancelled_sc');
-    const scEl = document.querySelector(`#${rid} [data-col="service_charge_depo"]`);
-    if (scEl && editedCol !== 'service_charge_depo') scEl.value = (gv(rid,'service_charge_pos') || gv(rid,'cancelled_sc')) ? scDepo.toFixed(2) : '';
-  }
+  // SERVICE CHARGE (FOR DEPO) — typed in / mirrored from the Sales Report (no formula in the Excel)
 
   // PCF/Expenses — manual input (matches Sales Report's PCF/Expenses exactly,
   // no formula here — it used to be wrongly computed as 14678 minus deductions,
@@ -711,8 +667,9 @@ function recalc(rid, editedCol) {
                 || gv(rid,'personal') || gv(rid,'commi_fund') || gv(rid,'pcf');
   const pcf = gv(rid,'pcf');
 
-  // TOTAL DEDUCTIONS (AC) = G+K+M+N+O+S+AA+T+V+W+H+R+P+Q+AB+U+J+I
-  // Excel: =G4+K4+M4+N4+O4+S4+AA4+T4+V4+W4+H4+R4+P4+Q4+AB4+U4+J4+I4
+  // TOTAL DEDUCTIONS = Swipe + Marketing + Advance + Grab + GCash + Discounted + PCF + Personal + Payroll + Commi Fund
+  //   + Cancelled + Bank Transfer + GC Sold + GC Sponsorship + Other + Cash Advance + Unpaid Mam + Unpaid Staff
+  // Excel: =I4+M4+O4+P4+Q4+U4+AC4+V4+X4+Y4+J4+T4+R4+S4+AD4+W4+L4+K4
   if (!preserveSR) {
     const td = gv(rid,'sales_of_day_swipe')
              + gv(rid,'marketing_pull_out')
@@ -735,8 +692,8 @@ function recalc(rid, editedCol) {
     const tdEl = document.querySelector(`#${rid} [data-col="total_deductions"]`);
     if (tdEl && editedCol !== 'total_deductions') tdEl.value = hasInput ? td.toFixed(2) : '';
 
-    // SHORT / OVER (AD) = Total Deductions − first SHORT/OVER (POS − CASH)
-    // Excel: =AC4 - (B4-C4)  →  47682.73 - 46575.51 = 1107.22
+    // SHORT / OVER = Total Deductions − (POS − CASH)
+    // Excel: =AE4-D4
     const so = td - firstSO;
     const soEl = document.querySelector(`#${rid} [data-col="short_over"]`);
     if (soEl && editedCol !== 'short_over') {
@@ -833,6 +790,13 @@ function downloadCSV(e) {
   const yearEl = document.querySelector('select[name="year"]');
   if (yearEl) params.set('year', yearEl.value);
   window.location.href = 'dois_summary_report.php?' + params.toString();
+}
+
+// ── Show / hide the columns your Excel keeps hidden ───────
+function toggleHidden() {
+  const t = document.getElementById('srt');
+  const on = t.classList.toggle('show-hid');
+  document.getElementById('toggleHid').textContent = on ? '🙈 Hide extra columns' : '👁 Show hidden columns';
 }
 
 // ── Toast ─────────────────────────────────────────────────
