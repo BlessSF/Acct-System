@@ -5192,3 +5192,10 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
 :where(body.page-dois_sales_report) .dx-4 { visibility:hidden; }
 :where(body.page-dois_sales_report) .dx-5 { font-size:.65rem !important; opacity:.7 !important; }
 :where(body.page-dois_sales_report) .dx-6 { color:#ffd8d8 !important; }
+
+/* ═══ Dois — Sales Report: orange theme (same design as Stella, Dois colour) ═══ */
+body.page-dois_sales_report.sr2-light { --acc:#c2410c; --accbg:#ffedd5; --hero1:#1c1917; --hero2:#7c2d12; --ring:rgba(194,65,12,.22); }
+body.page-dois_sales_report.sr2-dark  { --bg:#14100c; --card:#1d1712; --ink:#f5ebe0; --mut:#b39b86; --line:#3a2d22; --acc:#fb923c; --accbg:#3a1f0f; --inp:#17110d; --hero1:#120c07; --hero2:#5a2a0f; --ring:rgba(251,146,60,.28); }
+body.page-dois_sales_report.sr2 .sr2-hero .sr2-cap { color:#fdba74; }
+body.page-dois_sales_report.sr2 .sr2-hero .sr-row.coh .sr-input:focus { border-color:#fdba74 !important; box-shadow:0 0 0 3px rgba(253,186,116,.25) !important; }
+body.page-dois_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap::after { color:#ffedd5; }
