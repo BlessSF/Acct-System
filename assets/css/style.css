@@ -5202,3 +5202,9 @@ body.page-dois_sales_report.sr2 .sr2-hero .sr-row.short .sr-value-wrap::after { 
 
 /* ═══ Dois — Summary Report: Excel-style hidden columns (Cash, Tips, Personal, CA, Payroll, Commi Fund) ═══ */
 :where(body.page-dois_summary) .sr-table:not(.show-hid) .col-hid { display: none; }
+
+/* ═══ Dois — Sales Report: boxes always 3 × 3 like the Excel (any zoom level) ═══ */
+body.page-dois_sales_report.sr2 .sub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+@media (max-width: 700px) { body.page-dois_sales_report.sr2 .sub-grid { grid-template-columns: minmax(0, 1fr) !important; } }
+body.page-dois_sales_report.sr2 #subsec-in .sub-col[data-section] { grid-column: auto !important; grid-row: auto !important; }
+body.page-dois_sales_report.sr2 #subsec-in { align-items: stretch !important; }
