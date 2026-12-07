@@ -674,7 +674,7 @@ include '../layout.php';
     <div class="title">Daily Sales Report</div>
     <div class="subtitle">Same arrangement as your Excel · Net Sales &amp; Short/Over auto-calculated</div>
   </div>
-  <span class="sx-10" style="color:#fff;padding:5px 14px;font-family:var(--font-m);font-size:.65rem;font-weight:600">📌 Dois</span>
+  <span class="sx-10 dx-1">📌 Dois</span>
 </div>
 
 
@@ -683,7 +683,7 @@ include '../layout.php';
   🔒 <?= date('M j, Y', strtotime($fDate)) ?> is locked by accounting. All fields on this page are read-only.
 </div>
 <?php elseif ($locked): ?>
-<div class="sx-9 locked-banner" style="color:#3730a3">
+<div class="sx-9 locked-banner dx-2">
   🔒 <?= date('M j, Y', strtotime($fDate)) ?> is locked for Cashier. As Accounting/OIC or Manager, you can still edit this report.
 </div>
 <?php endif; ?>
@@ -696,11 +696,11 @@ include '../layout.php';
 </div>
 <!-- Controls -->
 <div class="sr-controls">
-  <form method="GET" class="sx-7" style="display:flex">
+  <form method="GET" class="sx-7 dx-3">
     <button type="button" class="sr2-step prev" onclick="srStepDate(-1)" title="Previous day">‹</button>
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
     <button type="button" class="sr2-step next" onclick="srStepDate(1)" title="Next day">›</button>
-    <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
+    <button type="button" class="btn btn-primary dx-4" onclick="saveAll()">💾 Save All</button>
     <a href="dois_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <span id="saveStatus" class="sr-save-status"></span>
   </form>
@@ -852,7 +852,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 <div class="sx-4 sr2-g" >
   <div class="sr2-gh">Sales build-up<span id="sr2-sum-gross"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">Gross Sales <span style="font-size:.65rem;opacity:.7">(auto: Grab + Unpaid Med + Advance Paid + Dine-in Total − Service Charge + Marketing Pullout)</span></div>
+    <div class="sr-label">Gross Sales <span class="dx-5">(auto: Grab + Unpaid Med + Advance Paid + Dine-in Total − Service Charge + Marketing Pullout)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gross_sales" value="<?= $fmt($grossSalesCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row green">
@@ -863,58 +863,58 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 <div class="sx-3 sr2-g" >
   <div class="sr2-gh">Swipe breakdown<span id="sr2-sum-swipe"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">Total Swipe: <span style="font-size:.65rem;opacity:.7">(auto: Deposit + Late Payment + Sales of the day Swipe)</span></div>
+    <div class="sr-label">Total Swipe: <span class="dx-5">(auto: Deposit + Late Payment + Sales of the day Swipe)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="total_swipe" value="<?= $fmt($totalSwipeCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row gray-hdr">
-    <div class="sr-label">DEPOSIT SWIPE <span style="font-size:.65rem;opacity:.7">(auto from Deposit box)</span></div>
+    <div class="sr-label">DEPOSIT SWIPE <span class="dx-5">(auto from Deposit box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="deposit_swipe_card" value="<?= $fmt($depositCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row gray-hdr">
-    <div class="sr-label">LATE PAYMENT <span style="font-size:.65rem;opacity:.7">(auto from Late Payment box)</span></div>
+    <div class="sr-label">LATE PAYMENT <span class="dx-5">(auto from Late Payment box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="late_payment_card" value="<?= $fmt($lateCalc) ?>" readonly tabindex="-1"></div>
   </div>
 </div>
 <div class="sx-2 sr2-g" >
   <div class="sr2-gh neg">Less from Gross Sales → Net Sales<span id="sr2-sum-less"></span></div>
   <div class="sr-row green">
-    <div class="sr-label">Sales of the day Swipe: <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Card/Swipe)</span></div>
+    <div class="sr-label">Sales of the day Swipe: <span class="dx-5">(auto from Dine-in Card/Swipe)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="maya_swipe" value="<?= $fmt($cardSwipeCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Unpaid Med <span style="font-size:.65rem;opacity:.7">(auto from Unpaid Med/Corp. box)</span></div>
+    <div class="sr-label">Unpaid Med <span class="dx-5">(auto from Unpaid Med/Corp. box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="unpaid_med_credit" value="<?= $fmt($unpaidMedCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Paid Med <span style="font-size:.65rem;opacity:.7">(auto from Paid Med/Corp. box)</span></div>
+    <div class="sr-label">Paid Med <span class="dx-5">(auto from Paid Med/Corp. box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="paid_med_card" value="<?= $fmt($paidMedCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Advance Paid <span style="font-size:.65rem;opacity:.7">(auto from Advance Paid box)</span></div>
+    <div class="sr-label">Advance Paid <span class="dx-5">(auto from Advance Paid box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="advance_paid_appigo" value="<?= $fmt($advancePaidCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Marketing Pullout <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout box)</span></div>
+    <div class="sr-label">Marketing Pullout <span class="dx-5">(auto from Marketing Pullout box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Grab Sales: <span style="font-size:.65rem;opacity:.7">(auto from Grab box)</span></div>
+    <div class="sr-label">Grab Sales: <span class="dx-5">(auto from Grab box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="grab_sales" value="<?= $fmt($grabCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">G-Cash <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Gcash)</span></div>
+    <div class="sr-label">G-Cash <span class="dx-5">(auto from Dine-in Gcash)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gcash" value="<?= $fmt($gcashCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Gift Cert. (Sold) <span style="font-size:.65rem;opacity:.7">(auto from Sold Gift Cert (TIPS) box)</span></div>
+    <div class="sr-label">Gift Cert. (Sold) <span class="dx-5">(auto from Sold Gift Cert (TIPS) box)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_cert_sold_tips" value="<?= $fmt($giftSoldCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Gift Cert. (Sponsorship) <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Gift Cert. (AGODA))</span></div>
+    <div class="sr-label">Gift Cert. (Sponsorship) <span class="dx-5">(auto from Dine-in Gift Cert. (AGODA))</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftSponsorCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Bank Transfer <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Bank Transfer)</span></div>
+    <div class="sr-label">Bank Transfer <span class="dx-5">(auto from Dine-in Bank Transfer)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="bank_transfer_cheque" value="<?= $fmt($bankTransferCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
@@ -926,7 +926,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="ca_payroll" value="<?= $v('ca_payroll') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Discount <span style="font-size:.65rem;opacity:.7">(auto from Dine-in Discount)</span></div>
+    <div class="sr-label">Discount <span class="dx-5">(auto from Dine-in Discount)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="discount" value="<?= $fmt($discountCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
@@ -950,7 +950,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
   <div class="sr-row short">
     <div class="sr-label">Short/Over</div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="short_over" value="<?= $fmt($v('short_over')) ?>" readonly tabindex="-1"></div>
-    <div class="sr-note" style="color:#ffd8d8">(if "-" sign means short)</div>
+    <div class="sr-note dx-6">(if "-" sign means short)</div>
   </div>
 </div>
 
