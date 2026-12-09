@@ -139,11 +139,10 @@ function currentBranch(): ?string {
     return $_SESSION['user_branch'] ?? null;
 }
 
-// Whether this login gets the Dashboard page at all. The H branch's
-// OIC and Cashier logins do NOT — they work from their Daily Report /
-// Sales Report pages only. Management and every other branch keep it.
+// Whether this login gets the Dashboard page at all. Every branch
+// (including H) now has the Dashboard.
 function branchHasDashboard(): bool {
-    return !(isBranch() && currentBranch() === 'H');
+    return true;
 }
 
 // The one Daily Report page a Cashier/OIC login is allowed to reach for
