@@ -45,6 +45,24 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_categories` (
     UNIQUE KEY `uniq_store_name` (`store_name`,`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
+// ── Self-repair: a table copied from a database export can lose its PRIMARY KEY / AUTO_INCREMENT on `id`.
+//    Then every saved row gets id 0, so the page can't tell which row it is editing — renaming an item
+//    INSERTS another row instead of updating the same one. Re-number the ids and restore AUTO_INCREMENT.
+foreach ([['dois_month_end_inv', 'inv_date, category, sort_order, created_at'], ['dois_categories', 'sort_order, created_at']] as [$__t, $__ord]) {
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM `$__t` LIKE 'id'")->fetch(PDO::FETCH_ASSOC);
+        if ($col && stripos((string)$col['Extra'], 'auto_increment') === false) {
+            $bad = (int)$pdo->query("SELECT COUNT(*) FROM `$__t` WHERE id = 0 OR id IN (SELECT id FROM (SELECT id FROM `$__t` GROUP BY id HAVING COUNT(*) > 1) d)")->fetchColumn();
+            if ($bad > 0 || $col['Key'] !== 'PRI') {
+                $pdo->exec("SET @mei_i := 0");
+                $pdo->exec("UPDATE `$__t` SET id = (@mei_i := @mei_i + 1) ORDER BY $__ord");
+            }
+            if ($col['Key'] === 'PRI') $pdo->exec("ALTER TABLE `$__t` MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+            else                       $pdo->exec("ALTER TABLE `$__t` ADD PRIMARY KEY (`id`), MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+        }
+    } catch (Throwable $e) {}
+}
+
 // Tiny flag table so the default-section seed below only ever runs ONCE,
 // ever — not "once whenever the table happens to be empty". Otherwise,
 // deleting every section would make it look empty again and the defaults
@@ -93,7 +111,8 @@ $CATEGORIES = array_column($catStmt->fetchAll(PDO::FETCH_ASSOC), 'name');
 $CAT_COLORS = ['#1e3a5f','#3d1f0f','#1f0f3d','#3d0f1f','#0f3d1f','#1f3d0f','#3d2e0f','#0f2e3d',
                '#4a1f5f','#5f3d1f','#1f5f4a','#5f1f3d'];
 
-$UNITS = ['BOTTLE','PCS','PACKS','ROLL','CAN','KILO','BOX','JAR','GRAMS','KG','ML','BARS','TUB','GAL','LITER'];
+$UNITS = ['BOTTLE','PCS','PACKS','ROLL','CAN','KILO','BOX','JAR','GRAMS','KG','ML','BARS','TUB','GAL','LITER',
+          'BUNDLE','SACK','SET','SERVING','SLICE','PAD','REAM','PESOS','DOZEN','UNIT'];
 
 $months = ['January','February','March','April','May','June',
            'July','August','September','October','November','December'];
@@ -114,6 +133,36 @@ $selectedDate = date('Y-m-d', mktime(0,0,0,$fMonth,$fDay,$fYear));
 $lastDay      = $selectedDate; // used for saving
 $displayDate  = $months[$fMonth-1] . ' ' . str_pad($fDay,2,'0',STR_PAD_LEFT) . ', ' . $fYear;
 
+// Any stray PHP warning/notice must never end up inside the JSON reply (the page could not read it and would
+// think the save/delete failed) → buffer the output of ajax requests and send only the clean JSON.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') ob_start();
+function meiOut(array $data): void {
+    while (ob_get_level() > 0) ob_end_clean();
+    header('Content-Type: application/json');
+    echo json_encode($data);
+}
+// The GRAND TOTAL here is COGS END. (and next month's BEG.) → after any change, refresh COGS.
+// meiSyncAll() runs the sync right away (months oldest first so each BEG. follows the END. before it).
+$__es = __DIR__ . '/../lib/expense_sync.php';
+if (is_file($__es)) require_once $__es;
+function meiSyncAll(PDO $pdo): void {
+    if (!function_exists('doisCogsSyncEnd')) return;
+    try {
+        $ms = $pdo->query("SELECT DISTINCT inv_year y, inv_month m FROM dois_month_end_inv WHERE store_name='Dois' ORDER BY inv_year, inv_month")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($ms as $r) doisCogsSyncEnd($pdo, (int)$r['y'], (int)$r['m']);
+    } catch (Throwable $e) {}
+}
+// What the page shows under the Grand Total: this month's END. and the next month's BEG.
+function meiChainInfo(PDO $pdo, int $y, int $m): array {
+    $end = function_exists('doisMeiGrandTotal') ? doisMeiGrandTotal($pdo, $y, $m) : null;
+    $ny = $y; $nm = $m + 1; if ($nm > 12) { $nm = 1; $ny++; }
+    return ['end' => $end, 'month' => $m, 'year' => $y, 'next_month' => $nm, 'next_year' => $ny];
+}
+// safety net for every changing request (delete, clear, duplicate …): sync once more when the request ends
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && array_intersect(array_keys($_POST), ['ajax_save','ajax_delete','ajax_delete_category','ajax_duplicate_day','ajax_import_run','ajax_clear_month'])) {
+    register_shutdown_function(function () use ($pdo) { meiSyncAll($pdo); });
+}
+
 // ── AJAX: Save row ────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
     header('Content-Type: application/json');
@@ -126,22 +175,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $suppCost   = (float)($_POST['supplier_cost'] ?? 0);
         $endInvNum  = (float)($_POST['end_inv_num']   ?? 0);
         $total      = round($suppCost * $endInvNum, 2);
+        // A new row carries a key. If the first save reached the server but its reply was lost, the next save of
+        // that row finds the key and UPDATES the row it already created (instead of inserting a second one).
+        if (session_status() === PHP_SESSION_NONE) @session_start();
+        $ck = preg_replace('/[^a-zA-Z0-9]/', '', (string)($_POST['client_key'] ?? ''));
+        if ($rowId === 0 && $ck !== '' && !empty($_SESSION['mei_keys'][$ck])) {
+            $kq = $pdo->prepare("SELECT id FROM dois_month_end_inv WHERE id=? AND store_name='Dois'");
+            $kq->execute([(int)$_SESSION['mei_keys'][$ck]]);
+            $rowId = (int)$kq->fetchColumn();
+        }
 
+        // The page sends the date it is showing (this request has no ?year=&month=&day= in its URL, so without it
+        // the server would fall back to the current month's last day and save into the WRONG date).
+        $saveDate = trim($_POST['inv_date'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $saveDate) || !strtotime($saveDate)) $saveDate = $lastDay;
+        $lastDay = $saveDate;
         $yr = (int)date('Y', strtotime($lastDay));
         $mo = (int)date('n', strtotime($lastDay));
 
         if ($rowId > 0) {
-            $pdo->prepare("UPDATE dois_month_end_inv SET inv_date=?, inv_year=?, inv_month=?, category=?, sort_order=?, item_desc=?, unit=?, supplier_cost=?, end_inv_num=?, total_amount=?, saved_by=? WHERE id=? AND store_name='Dois'")
-                ->execute([$lastDay,$yr,$mo,$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name'],$rowId]);
-            echo json_encode(['ok'=>true,'id'=>$rowId,'total'=>$total]);
+            // an existing item stays on its own date — only its content is updated
+            $pdo->prepare("UPDATE dois_month_end_inv SET category=?, sort_order=?, item_desc=?, unit=?, supplier_cost=?, end_inv_num=?, total_amount=?, saved_by=? WHERE id=? AND store_name='Dois'")
+                ->execute([$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name'],$rowId]);
+            $rq = $pdo->prepare("SELECT inv_year, inv_month FROM dois_month_end_inv WHERE id=?"); $rq->execute([$rowId]);
+            if ($rr = $rq->fetch(PDO::FETCH_ASSOC)) { $yr = (int)$rr['inv_year']; $mo = (int)$rr['inv_month']; }
+            meiSyncAll($pdo);
+            meiOut(['ok'=>true,'id'=>$rowId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         } else {
             $pdo->prepare("INSERT INTO dois_month_end_inv (inv_date,inv_year,inv_month,store_name,category,sort_order,item_desc,unit,supplier_cost,end_inv_num,total_amount,saved_by) VALUES (?,?,?,'Dois',?,?,?,?,?,?,?,?)")
                 ->execute([$lastDay,$yr,$mo,$category,$sortOrder,$itemDesc,$unit,$suppCost,$endInvNum,$total,$user['name']]);
             $newId = (int)$pdo->lastInsertId();
-            echo json_encode(['ok'=>true,'id'=>$newId,'total'=>$total]);
+            if ($newId <= 0) {   // never hand the page id 0 — it would insert a new row on every later edit
+                echo json_encode(['ok'=>false,'msg'=>'Could not get a row id (the table id column is not AUTO_INCREMENT). Reload the page once to repair it.']);
+                exit;
+            }
+            if ($ck !== '') $_SESSION['mei_keys'][$ck] = $newId;
+            meiSyncAll($pdo);
+            meiOut(['ok'=>true,'id'=>$newId,'total'=>$total,'chain'=>meiChainInfo($pdo,$yr,$mo)]);
         }
     } catch (Throwable $e) {
-        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+        meiOut(['ok'=>false,'msg'=>$e->getMessage()]);
     }
     exit;
 }
@@ -151,10 +224,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete'])) {
     header('Content-Type: application/json');
     try {
         $id = (int)($_POST['row_id'] ?? 0);
-        $pdo->prepare("DELETE FROM dois_month_end_inv WHERE id=? AND store_name='Dois'")->execute([$id]);
-        echo json_encode(['ok'=>true]);
+        $del = $pdo->prepare("DELETE FROM dois_month_end_inv WHERE id=?");
+        $del->execute([$id]);
+        meiSyncAll($pdo);
+        meiOut(['ok'=>true,'deleted'=>$del->rowCount()]);
     } catch (Throwable $e) {
-        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+        meiOut(['ok'=>false,'msg'=>$e->getMessage()]);
     }
     exit;
 }
@@ -262,6 +337,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_duplicate_day'])
     exit;
 }
 
+// ── AJAX: Clear every item of one month (all dates of that month) ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_clear_month'])) {
+    header('Content-Type: application/json');
+    try {
+        $yr = (int)($_POST['year'] ?? 0);
+        $mo = (int)($_POST['month'] ?? 0);
+        if ($yr < 2000 || $yr > 2100 || $mo < 1 || $mo > 12) { echo json_encode(['ok'=>false,'msg'=>'Invalid month/year.']); exit; }
+        $from = sprintf('%04d-%02d-01', $yr, $mo);
+        $to   = date('Y-m-t', strtotime($from));
+        $st = $pdo->prepare("DELETE FROM dois_month_end_inv WHERE store_name='Dois' AND inv_date BETWEEN ? AND ?");
+        $st->execute([$from, $to]);
+        echo json_encode(['ok'=>true,'deleted'=>$st->rowCount()]);
+    } catch (Throwable $e) {
+        echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+    }
+    exit;
+}
+
 // ── AJAX: Item counts for an arbitrary month/year ───────────
 // Powers the "Duplicate to Other Days" modal when the user browses to
 // a month other than the one currently on screen (e.g. next month).
@@ -280,6 +373,230 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_month_counts']))
         echo json_encode(['ok'=>true,'counts'=>(object)$counts,'days'=>$days]);
     } catch (Throwable $e) {
         echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]);
+    }
+    exit;
+}
+
+
+// ══════════════════════════════════════════════════════════════
+//  IMPORT FROM EXCEL  (reads the .xlsx directly — no library needed)
+//  Reads the saved values of the sheet (what Excel shows), finds the item lists by their
+//  "UNIT" header (left list A–E, right list G–K), and re-computes Total = Supplier Cost × End.Inv.Num.
+// ══════════════════════════════════════════════════════════════
+function impColIdx(string $ref): int { $n = 0; foreach (str_split(preg_replace('/[^A-Z]/', '', strtoupper($ref))) as $ch) $n = $n * 26 + (ord($ch) - 64); return $n; }
+function impSheets(ZipArchive $z): array {
+    $wb = $z->getFromName('xl/workbook.xml'); $rl = $z->getFromName('xl/_rels/workbook.xml.rels');
+    if ($wb === false || $rl === false) return [];
+    $rels = [];
+    foreach (simplexml_load_string($rl)->Relationship as $r) $rels[(string)$r['Id']] = (string)$r['Target'];
+    $out = [];
+    $x = simplexml_load_string($wb);
+    foreach ($x->sheets->sheet as $sh) {
+        $rid = (string)$sh->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
+        $t = $rels[$rid] ?? ''; if ($t === '') continue;
+        $t = ltrim($t, '/'); if (strpos($t, 'xl/') !== 0) $t = 'xl/' . $t;
+        $out[] = ['name' => (string)$sh['name'], 'file' => $t];
+    }
+    return $out;
+}
+function impShared(ZipArchive $z): array {
+    $raw = $z->getFromName('xl/sharedStrings.xml'); if ($raw === false) return [];
+    $out = [];
+    foreach (simplexml_load_string($raw)->si as $si) {
+        if (isset($si->t)) { $out[] = (string)$si->t; continue; }
+        $t = ''; foreach ($si->r as $r) $t .= (string)$r->t; $out[] = $t;
+    }
+    return $out;
+}
+function impGrid(ZipArchive $z, string $file, array $shared): array {
+    $raw = $z->getFromName($file); if ($raw === false) return [];
+    $x = simplexml_load_string($raw); $g = [];
+    if (!isset($x->sheetData)) return [];
+    foreach ($x->sheetData->row as $row) {
+        $rn = (int)$row['r']; if ($rn > 6000) break;
+        foreach ($row->c as $c) {
+            $ci = impColIdx((string)$c['r']); if ($ci > 30) continue;
+            $t = (string)$c['t']; $v = null;
+            if ($t === 'inlineStr') { $v = (string)$c->is->t; }
+            elseif (isset($c->v)) {
+                $raw = (string)$c->v;
+                if ($t === 's') $v = $shared[(int)$raw] ?? '';
+                elseif ($t === 'str' || $t === 'e') $v = ($t === 'e') ? null : $raw;
+                elseif ($t === 'b') $v = (float)$raw;
+                else $v = is_numeric($raw) ? (float)$raw : $raw;
+            }
+            if ($v !== null && $v !== '') $g[$rn][$ci] = $v;
+        }
+    }
+    return $g;
+}
+function impNum($v): ?float {
+    if ($v === null || $v === '') return null;
+    if (is_int($v) || is_float($v)) return (float)$v;
+    $t = str_replace([',', ' '], '', (string)$v);
+    return is_numeric($t) ? (float)$t : null;
+}
+function impUnit($u): string {
+    if ($u === null) return 'PCS';
+    $u = strtoupper(trim((string)$u)); $u = trim($u, " '\"");
+    if ($u === '' || preg_match('/^-?\d+(\.\d+)?$/', $u)) return 'PCS';
+    $map = ['BOT'=>'BOTTLE','BOTS'=>'BOTTLE','BOTTLES'=>'BOTTLE','KILOS'=>'KILO','KL'=>'KILO','PACK'=>'PACKS','PCK'=>'PACKS','PC'=>'PCS',
+            'GALON'=>'GAL','GALLON'=>'GAL','LTR'=>'LITER','LITERS'=>'LITER','GRMAS'=>'GRAMS','GRMS'=>'GRAMS','GRAM'=>'GRAMS','BAR'=>'BARS',
+            'ROLLS'=>'ROLL','1ROLL'=>'ROLL','SACKS'=>'SACK','SERVE'=>'SERVING','BNDL'=>'BUNDLE','BUNDLES'=>'BUNDLE','CANS'=>'CAN','BOXES'=>'BOX','1DOZEN'=>'DOZEN'];
+    return substr($map[$u] ?? $u, 0, 20);
+}
+// Reads one sheet → ['items'=>[...], 'excelTotal'=>float, 'sections'=>[name=>count]]
+function impParse(array $grid, string $defaultSection): array {
+    // panels = every cell "UNIT" in the first rows
+    $panels = [];
+    for ($r = 1; $r <= 12; $r++) foreach (($grid[$r] ?? []) as $ci => $v)
+        if (is_string($v) && strtoupper(trim($v)) === 'UNIT' && $ci >= 2) $panels[] = ['row' => $r, 'unit' => $ci];
+    if (!$panels) $panels = [['row' => 2, 'unit' => 2]];
+    usort($panels, fn($a, $b) => $a['unit'] <=> $b['unit']);
+    $maxRow = $grid ? max(array_keys($grid)) : 0;
+    $items = []; $excelTotal = 0.0; $sections = [];
+    foreach ($panels as $p) {
+        $cd = $p['unit'] - 1; $cu = $p['unit']; $cc = $p['unit'] + 1; $cq = $p['unit'] + 2; $ct = $p['unit'] + 3;
+        $section = $defaultSection; $first = true;
+        for ($r = $p['row'] + 1; $r <= $maxRow; $r++) {
+            $row = $grid[$r] ?? [];
+            $desc = $row[$cd] ?? null; $unit = $row[$cu] ?? null; $cost = $row[$cc] ?? null; $qty = $row[$cq] ?? null; $tot = $row[$ct] ?? null;
+            $dU = is_string($desc) ? strtoupper(trim($desc)) : '';
+            if ((is_string($qty) && stripos(trim($qty), 'TOTAL') === 0) || (is_string($desc) && preg_match('/^(TOTAL|OVERALL|GRAND)/', $dU))) {
+                $excelTotal += (float)(impNum($tot) ?? impNum($cost) ?? 0);
+                break;
+            }
+            if (!is_string($desc) || trim($desc) === '') continue;
+            $desc = trim(preg_replace('/\s+/', ' ', $desc));
+            // first line of a list with nothing else on it = the list's section title (e.g. FRUITS&VEGETABLES)
+            if ($first && $unit === null && $cost === null && $qty === null && $tot === null) {
+                $section = strtoupper(substr($desc, 0, 100)); $first = false; continue;
+            }
+            $first = false;
+            // a section title in the middle of a list (e.g. WET/FREEZER, SEAFOODS, GULAY): ALL-CAPS name, no unit / cost / count, total blank or 0
+            if ($unit === null && $cost === null && $qty === null && ($tot === null || impNum($tot) == 0)
+                && $desc === strtoupper($desc) && preg_match('/[A-Z]/', $desc)) {
+                $section = substr($desc, 0, 100); continue;
+            }
+            $c = impNum($cost); $q = impNum($qty); $t = impNum($tot);
+            if ($q !== null) { $c = $c ?? 0.0; $t = round($c * $q, 2); }
+            elseif ($t !== null && $t > 0) {
+                if ($c !== null && $c > 0) $q = round($t / $c, 4); else { $c = $t; $q = 1.0; }
+                $t = round($t, 2);
+            } else { $c = $c ?? 0.0; $q = 0.0; $t = 0.0; }
+            $items[] = ['section' => $section, 'desc' => substr($desc, 0, 200), 'unit' => impUnit($unit),
+                        'cost' => round($c, 2), 'qty' => round($q, 4), 'total' => $t];
+            $sections[$section] = ($sections[$section] ?? 0) + 1;
+        }
+    }
+    return ['items' => $items, 'excelTotal' => $excelTotal, 'sections' => $sections];
+}
+function impGuessParts(string $name): ?array {
+    $months = ['JAN'=>1,'FEB'=>2,'MAR'=>3,'APR'=>4,'MAY'=>5,'JUN'=>6,'JUL'=>7,'AUG'=>8,'SEP'=>9,'OCT'=>10,'NOV'=>11,'DEC'=>12];
+    $u = strtoupper($name); $m = 0;
+    foreach ($months as $k => $n) { if (strpos($u, $k) !== false) { $m = $n; break; } }
+    if (!$m) return null;
+    $year = null;
+    if (preg_match('/(20\d\d)/', $u, $y)) $year = (int)$y[1];
+    elseif (preg_match('/2K(\d\d)/', $u, $y)) $year = 2000 + (int)$y[1];
+    $rest = preg_replace('/(20\d\d)|2K\d\d/', '', $u);
+    $day = (preg_match('/(\d{1,2})/', $rest, $d) && (int)$d[1] >= 1 && (int)$d[1] <= 31) ? (int)$d[1] : null;
+    return ['m' => $m, 'd' => $day, 'y' => $year];
+}
+// The workbook lists the newest sheet first. A sheet name without a year (e.g. "OCTOBER 30") takes the year of the
+// sheet before it, going back one year when the month goes up (… JAN 2025, DECEMBER 28 → 2024).
+function impGuessDates(array $names, int $defYear): array {
+    $out = []; $lastY = $defYear; $lastM = 12; $first = true;
+    foreach ($names as $name) {
+        $g = impGuessParts($name);
+        if (!$g) { $out[] = ['date' => '', 'explicit' => false]; continue; }
+        $explicit = $g['y'] !== null;
+        if ($explicit) $y = $g['y'];
+        else { $y = $lastY; if (!$first && $g['m'] > $lastM) $y = $lastY - 1; }
+        $lastY = $y; $lastM = $g['m']; $first = false;
+        $dim = (int)date('t', mktime(0, 0, 0, $g['m'], 1, $y));
+        $d = ($g['d'] !== null && $g['d'] <= $dim) ? $g['d'] : $dim;
+        $out[] = ['date' => sprintf('%04d-%02d-%02d', $y, $g['m'], $d), 'explicit' => $explicit];
+    }
+    return $out;
+}
+function impOpenUpload(?string &$err): ?ZipArchive {
+    if (!class_exists('ZipArchive')) { $err = 'This server cannot read .xlsx files (the PHP "zip" extension is off). Ask Hostinger to enable it.'; return null; }
+    $f = $_FILES['xlsx'] ?? null;
+    if (!$f || $f['error'] !== UPLOAD_ERR_OK) { $err = 'The file did not upload (' . ($f['error'] ?? 'none') . '). Pick the .xlsx file again.'; return null; }
+    if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'xlsx') { $err = 'Please choose an Excel .xlsx file.'; return null; }
+    $z = new ZipArchive();
+    if ($z->open($f['tmp_name']) !== true) { $err = 'That file could not be opened as an Excel workbook.'; return null; }
+    return $z;
+}
+
+// ── AJAX: list the sheets of the uploaded workbook ──────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_import_inspect'])) {
+    header('Content-Type: application/json');
+    try {
+        @set_time_limit(120); @ini_set('memory_limit', '512M');
+        $err = null; $z = impOpenUpload($err);
+        if (!$z) { echo json_encode(['ok' => false, 'msg' => $err]); exit; }
+        $sheets = [];
+        $shs = impSheets($z); $guess = impGuessDates(array_column($shs, 'name'), $fYear);
+        foreach ($shs as $i => $sh) $sheets[] = ['name' => $sh['name'], 'date' => $guess[$i]['date'], 'explicit' => $guess[$i]['explicit']];
+        $z->close();
+        echo json_encode(['ok' => true, 'sheets' => $sheets]);
+    } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => 'Could not read the file: ' . $e->getMessage()]); }
+    exit;
+}
+
+// ── AJAX: preview (dry=1) or import one sheet into one date ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_import_run'])) {
+    header('Content-Type: application/json');
+    try {
+        @set_time_limit(180); @ini_set('memory_limit', '512M');
+        $err = null; $z = impOpenUpload($err);
+        if (!$z) { echo json_encode(['ok' => false, 'msg' => $err]); exit; }
+        $sheetName = (string)($_POST['sheet'] ?? '');
+        $date      = trim($_POST['inv_date'] ?? '');
+        $mode      = (($_POST['mode'] ?? 'replace') === 'append') ? 'append' : 'replace';
+        $dry       = !empty($_POST['dry']);
+        $defSec    = strtoupper(trim($_POST['section'] ?? '')); if ($defSec === '') $defSec = 'INVENTORY';
+        $defSec    = substr($defSec, 0, 100);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) { echo json_encode(['ok' => false, 'msg' => 'Pick the date to import into.']); exit; }
+        $file = null;
+        foreach (impSheets($z) as $sh) if ($sh['name'] === $sheetName) { $file = $sh['file']; break; }
+        if (!$file) { echo json_encode(['ok' => false, 'msg' => 'Sheet not found in the file.']); exit; }
+        $parsed = impParse(impGrid($z, $file, impShared($z)), $defSec);
+        $z->close();
+        $items = $parsed['items'];
+        $ourTotal = 0.0; foreach ($items as $it) $ourTotal += $it['total'];
+        $exQ = $pdo->prepare("SELECT COUNT(*) FROM dois_month_end_inv WHERE store_name='Dois' AND inv_date=?"); $exQ->execute([$date]);
+        $existing = (int)$exQ->fetchColumn();
+        $info = ['ok' => true, 'items' => count($items), 'total' => round($ourTotal, 2), 'excelTotal' => round($parsed['excelTotal'], 2),
+                 'sections' => $parsed['sections'], 'existing' => $existing, 'withQty' => count(array_filter($items, fn($i) => $i['qty'] > 0))];
+        if (!$items) { echo json_encode(['ok' => false, 'msg' => 'No items found on that sheet (looking for a list with a UNIT column header).']); exit; }
+        if ($dry) { echo json_encode($info); exit; }
+
+        $yr = (int)date('Y', strtotime($date)); $mo = (int)date('n', strtotime($date));
+        $pdo->beginTransaction();
+        if ($mode === 'replace' && $existing > 0) $pdo->prepare("DELETE FROM dois_month_end_inv WHERE store_name='Dois' AND inv_date=?")->execute([$date]);
+        $known = $pdo->query("SELECT name FROM dois_categories WHERE store_name='Dois'")->fetchAll(PDO::FETCH_COLUMN);
+        $maxOrd = (int)$pdo->query("SELECT COALESCE(MAX(sort_order),-1) FROM dois_categories WHERE store_name='Dois'")->fetchColumn();
+        $insCat = $pdo->prepare("INSERT IGNORE INTO dois_categories (store_name,name,sort_order) VALUES ('Dois',?,?)");
+        $created = [];
+        foreach (array_keys($parsed['sections']) as $sec) if (!in_array($sec, $known, true)) { $insCat->execute([$sec, ++$maxOrd]); $created[] = $sec; }
+        $ordQ = $pdo->prepare("SELECT COALESCE(MAX(sort_order),-1) FROM dois_month_end_inv WHERE store_name='Dois' AND inv_date=? AND category=?");
+        $next = [];
+        $ins = $pdo->prepare("INSERT INTO dois_month_end_inv (inv_date,inv_year,inv_month,store_name,category,sort_order,item_desc,unit,supplier_cost,end_inv_num,total_amount,saved_by) VALUES (?,?,?,'Dois',?,?,?,?,?,?,?,?)");
+        foreach ($items as $it) {
+            $sec = $it['section'];
+            if (!isset($next[$sec])) { $ordQ->execute([$date, $sec]); $next[$sec] = (int)$ordQ->fetchColumn() + 1; }
+            $ins->execute([$date, $yr, $mo, $sec, $next[$sec]++, $it['desc'], $it['unit'], $it['cost'], $it['qty'], $it['total'], $user['name']]);
+        }
+        $pdo->commit();
+        meiSyncAll($pdo);
+        $info['created'] = $created; $info['date'] = $date; $info['chain'] = meiChainInfo($pdo, $yr, $mo);
+        echo json_encode($info);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        echo json_encode(['ok' => false, 'msg' => 'Import failed: ' . $e->getMessage()]);
     }
     exit;
 }
@@ -349,387 +666,11 @@ $dayCounts = array_column($dayCountStmt->fetchAll(PDO::FETCH_ASSOC), 'c', 'd');
 
 $pageTitle  = 'Month End Inv.';
 $activePage = 'dois_month_end_inv';
+$bodyClass  = 'sp-dois_month_end_inv';
 include '../layout.php';
 ?>
 
-<style>
-/* ── Page header ── */
-.inv-header {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  border-radius: var(--radius); padding: 20px 26px 16px;
-  margin-bottom: 18px; display: flex; align-items: flex-start;
-  justify-content: space-between; flex-wrap: wrap; gap: 12px;
-}
-.inv-header .eyebrow {
-  font-family: var(--font-m); font-size: .58rem;
-  text-transform: uppercase; letter-spacing: .14em;
-  color: rgba(255,255,255,.4); margin-bottom: 4px;
-}
-.inv-header .title {
-  font-size: 1.15rem; font-weight: 800; color: #fff; letter-spacing: -.02em;
-}
-.inv-header .subtitle {
-  font-family: var(--font-m); font-size: .67rem;
-  color: rgba(255,255,255,.45); margin-top: 3px;
-}
-
-/* ── Controls ── */
-.inv-controls {
-  display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;
-}
-
-/* ── KPI strip ── */
-.inv-kpi {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px; margin-bottom: 20px;
-}
-.inv-kpi-card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 12px 14px;
-  cursor: pointer; transition: border-color .15s, box-shadow .15s, background .15s;
-  user-select: none;
-}
-.inv-kpi-card:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(15,123,92,.08);
-}
-.inv-kpi-card.active-filter {
-  border-color: var(--accent);
-  background: #f0fdf4;
-  box-shadow: 0 0 0 3px rgba(15,123,92,.12);
-}
-.inv-kpi-card.grand-card {
-  border-top: 2px solid var(--accent);
-  cursor: default;
-}
-.inv-kpi-card.grand-card:hover {
-  border-color: var(--accent); box-shadow: none;
-}
-.inv-kpi-label {
-  font-family: var(--font-m); font-size: .55rem; text-transform: uppercase;
-  letter-spacing: .07em; color: var(--subtext); margin-bottom: 4px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.inv-kpi-val {
-  font-family: var(--font-m); font-size: .95rem; font-weight: 800;
-  color: var(--accent3);
-}
-.inv-kpi-val.grand { font-size: 1.1rem; color: var(--accent); }
-.inv-kpi-hint {
-  font-family: var(--font-m); font-size: .55rem;
-  color: var(--subtext); margin-top: 3px;
-}
-
-/* ── Date banner ── */
-.inv-date-banner {
-  background: #1e3a5f; color: #fff;
-  padding: 9px 18px; border-radius: var(--radius) var(--radius) 0 0;
-  font-family: var(--font-m); font-size: .68rem; font-weight: 700;
-  letter-spacing: .08em; text-transform: uppercase;
-}
-
-/* ── Table wrapper ── */
-.inv-section {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  margin-bottom: 16px;
-  box-shadow: 0 2px 8px rgba(0,0,0,.05);
-}
-
-/* ── Category header ── */
-.inv-cat-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 9px 16px;
-  font-family: var(--font-m); font-size: .65rem; font-weight: 800;
-  text-transform: uppercase; letter-spacing: .1em; color: #fff;
-  background: #0f3d2e;
-}
-.inv-cat-head.cat-0  { background: #1e3a5f; }
-.inv-cat-head.cat-1  { background: #3d1f0f; }
-.inv-cat-head.cat-2  { background: #1f0f3d; }
-.inv-cat-head.cat-3  { background: #3d0f1f; }
-.inv-cat-head.cat-4  { background: #0f3d1f; }
-.inv-cat-head.cat-5  { background: #1f3d0f; }
-.inv-cat-head.cat-6  { background: #3d2e0f; }
-.inv-cat-head.cat-7  { background: #0f2e3d; }
-.inv-cat-total-badge {
-  background: rgba(255,255,255,.15);
-  padding: 3px 10px; border-radius: 12px;
-  font-size: .62rem;
-}
-
-/* ── Column headers ── */
-.inv-col-head {
-  display: grid;
-  grid-template-columns: 1fr 110px 130px 120px 140px 100px;
-  gap: 0;
-  background: #1e3a5f;
-  border-bottom: 1px solid #2d5480;
-}
-.inv-col-head div {
-  padding: 8px 10px;
-  font-family: var(--font-m); font-size: .58rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .07em; color: #fff;
-  border-right: 1px solid #2d5480; text-align: center;
-}
-.inv-col-head div:first-child { text-align: left; padding-left: 14px; }
-.inv-col-head div:last-child  { border-right: none; }
-
-/* ── Data rows ── */
-.inv-row {
-  display: grid;
-  grid-template-columns: 1fr 110px 130px 120px 140px 100px;
-  gap: 0;
-  border-bottom: 1px solid #f0f2f5;
-  transition: background .1s;
-  align-items: stretch;
-}
-.inv-row:hover { background: #f8fbff; }
-
-.inv-cell {
-  border-right: 1px solid #eef0f3;
-  display: flex; align-items: center;
-}
-.inv-cell:last-child { border-right: none; }
-
-.inv-input {
-  width: 100%; padding: 7px 10px;
-  font-family: var(--font-m); font-size: .76rem; color: var(--text);
-  background: transparent; border: none; outline: none;
-  transition: background .12s, box-shadow .12s;
-}
-.inv-input:focus {
-  background: #fff;
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-.inv-input::placeholder { color: #a8b0ba; opacity: 1; font-weight: 400; }
-.inv-input.desc-input { font-size: .78rem; padding-left: 14px; }
-.inv-input.desc-input.desc-duplicate {
-  background: #fff5f5;
-  box-shadow: inset 0 0 0 2px #dc3545;
-}
-.inv-cell { position: relative; }
-.desc-dup-warn {
-  position: absolute; left: 14px; bottom: 1px;
-  font-family: var(--font-m); font-size: .55rem; font-weight: 700;
-  color: #dc3545; background: #fff; padding: 0 4px 0 0;
-  pointer-events: none; line-height: 1;
-}
-.inv-input.num-input  { text-align: right; }
-.inv-input.total-input {
-  background: #f0fdf4; color: var(--accent);
-  font-weight: 700; cursor: default;
-  text-align: right;
-}
-
-/* Unit select */
-.inv-unit-select {
-  width: 100%; padding: 7px 8px;
-  font-family: var(--font-m); font-size: .74rem;
-  background: transparent; border: none; outline: none;
-  color: var(--text); cursor: pointer;
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%236b7280' d='M5 7L1 3h8z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 6px center;
-  padding-right: 20px;
-}
-.inv-unit-select:focus {
-  background-color: #fff;
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-/* Action cell */
-.inv-action-cell {
-  display: flex; gap: 4px; align-items: center;
-  justify-content: center; padding: 4px 6px;
-}
-.btn-inv-save {
-  padding: 4px 10px; background: var(--accent); color: #fff;
-  border: none; border-radius: 5px; font-family: var(--font-m);
-  font-size: .62rem; font-weight: 600; cursor: pointer;
-  white-space: nowrap; transition: background .15s;
-}
-.btn-inv-save:hover { background: #0a6649; }
-.btn-inv-del {
-  padding: 4px 7px; background: transparent; color: var(--accent2);
-  border: 1px solid rgba(220,53,69,.2); border-radius: 5px;
-  font-size: .62rem; cursor: pointer; transition: background .15s;
-}
-.btn-inv-del:hover { background: rgba(220,53,69,.07); }
-
-/* Total row */
-.inv-total-row {
-  display: grid;
-  grid-template-columns: 1fr 110px 130px 120px 140px 100px;
-  background: #0f2d4a; border-top: 2px solid #1e3a5f;
-}
-.inv-total-row div {
-  padding: 9px 10px;
-  font-family: var(--font-m); font-size: .68rem; font-weight: 800;
-  color: #fff; border-right: 1px solid #1e3a5f; text-align: right;
-}
-.inv-total-row div:first-child  { text-align: left; padding-left: 14px; letter-spacing: .06em; text-transform: uppercase; }
-.inv-total-row div:last-child   { border-right: none; }
-.inv-total-row div.total-val    { color: #6ee7b7; font-size: .78rem; }
-
-/* Grand total */
-.inv-grand-total {
-  background: var(--surface);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius); padding: 16px 24px;
-  display: flex; align-items: center; justify-content: space-between;
-  margin-top: 8px;
-}
-.inv-grand-label {
-  font-family: var(--font-m); font-size: .8rem; font-weight: 800;
-  text-transform: uppercase; letter-spacing: .1em; color: var(--accent);
-}
-.inv-grand-val {
-  font-family: var(--font-m); font-size: 1.4rem; font-weight: 800;
-  color: var(--accent);
-}
-
-/* Add row btn */
-.btn-add-row {
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 14px; background: transparent;
-  border: 1px dashed var(--border2); border-radius: 7px;
-  font-family: var(--font-m); font-size: .66rem; color: var(--subtext2);
-  cursor: pointer; transition: all .15s; width: 100%;
-  justify-content: center; margin: 4px 0;
-}
-.btn-add-row:hover {
-  background: #f0fdf4; border-color: var(--accent); color: var(--accent);
-}
-
-/* Save status */
-.row-status {
-  font-family: var(--font-m); font-size: .58rem;
-  color: var(--accent); display: none;
-  text-align: center; padding: 2px 0;
-}
-
-@media (max-width: 900px) {
-  #kpiStrip { grid-template-columns: repeat(3, 1fr) !important; }
-  .inv-col-head, .inv-row, .inv-total-row {
-    grid-template-columns: 1fr 90px 110px 100px 120px 90px;
-  }
-}
-
-/* ── Delete-section button (on category header) ── */
-.btn-inv-del-section {
-  background: rgba(255,255,255,.12); border: none; color: #fff;
-  width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
-  font-size: .7rem; line-height: 1; flex-shrink: 0;
-}
-.btn-inv-del-section:hover { background: rgba(255,90,90,.4); }
-.inv-section-empty-note {
-  text-align: center; padding: 40px 20px; font-family: var(--font-m);
-  font-size: .8rem; color: var(--muted); background: var(--surface);
-  border: 1px dashed var(--border); border-radius: var(--radius);
-}
-
-/* ── Modals ── */
-.modal-overlay {
-  position: fixed; inset: 0; background: rgba(10,12,20,.55);
-  backdrop-filter: blur(2px); display: none;
-  align-items: center; justify-content: center; z-index: 9999; padding: 16px;
-}
-.modal-overlay.active { display: flex; }
-.modal-box {
-  background: var(--surface); width: 420px; max-width: 100%;
-  border-radius: 14px; overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0,0,0,.35);
-  animation: modalPop .15s ease;
-}
-@keyframes modalPop { from{transform:scale(.96);opacity:0} to{transform:scale(1);opacity:1} }
-.modal-header {
-  background: #1a1a2e; color: #fff; padding: 16px 20px;
-  font-family: var(--font-m); font-size: .85rem; font-weight: 800; letter-spacing: .02em;
-}
-.modal-header.danger { background: #3a1414; }
-.modal-body { padding: 20px; font-family: var(--font-m); font-size: .8rem; color: var(--text); line-height: 1.6; }
-.modal-input {
-  width: 100%; margin-top: 12px; padding: 10px 14px;
-  font-family: var(--font-m); font-size: .85rem; text-transform: uppercase;
-  border: 1px solid var(--border); border-radius: 8px; outline: none;
-  background: #fff; color: var(--text); transition: border-color .15s;
-}
-.modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,123,92,.1); }
-.modal-error { color: #b91c1c; font-size: .72rem; margin-top: 8px; display: none; }
-.modal-footer {
-  padding: 14px 20px; display: flex; justify-content: flex-end; gap: 8px;
-  border-top: 1px solid var(--border); background: #fafbfc;
-}
-.modal-btn { padding: 9px 16px; border-radius: 8px; font-family: var(--font-m); font-size: .75rem; font-weight: 700; cursor: pointer; border: none; }
-.modal-btn-cancel  { background: #eef0f3; color: var(--text); }
-.modal-btn-cancel:hover  { background: #e2e5ea; }
-.modal-btn-primary { background: var(--accent); color: #fff; }
-.modal-btn-primary:hover { background: #0a6b50; }
-.modal-btn-danger  { background: #b91c1c; color: #fff; }
-.modal-btn-danger:hover  { background: #991616; }
-
-/* ── Duplicate-to-other-days modal ── */
-.modal-box.wide { width: 480px; }
-.dup-day-grid {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
-  margin: 10px 0 14px;
-}
-.dup-day-chip {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  height: 34px; border: 1px solid var(--border); border-radius: 7px;
-  font-family: var(--font-m); font-size: .72rem; font-weight: 700;
-  cursor: pointer; user-select: none; background: #fff; color: var(--text);
-  transition: all .12s;
-}
-.dup-day-chip:hover { border-color: var(--accent); }
-.dup-day-chip.checked { background: var(--accent); border-color: var(--accent); color: #fff; }
-.dup-day-chip.has-data::after {
-  content: ''; position: absolute; top: 3px; right: 3px;
-  width: 6px; height: 6px; border-radius: 50%; background: #f59e0b;
-}
-.dup-day-chip.has-data.checked::after { background: #fff; }
-.dup-day-chip.is-source { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
-.dup-month-nav {
-  display: flex; align-items: center; gap: 6px; margin-top: 12px;
-}
-.dup-nav-btn {
-  flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--border);
-  border-radius: 7px; background: #fff; color: var(--text); cursor: pointer;
-  font-family: var(--font-m); font-size: .72rem; font-weight: 700;
-}
-.dup-nav-btn:hover { border-color: var(--accent); background: #f0fdf4; }
-.dup-nav-today { margin-left: auto; color: var(--accent3); }
-.dup-month-nav .dup-select { flex: 1; }
-.dup-legend {
-  display: flex; align-items: center; gap: 14px; font-family: var(--font-m);
-  font-size: .64rem; color: var(--subtext); margin-bottom: 10px;
-}
-.dup-legend span { display: flex; align-items: center; gap: 5px; }
-.dup-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block; }
-.dup-quicklinks { display: flex; gap: 12px; margin-bottom: 4px; }
-.dup-quicklinks a { font-family: var(--font-m); font-size: .68rem; color: var(--accent3); cursor: pointer; text-decoration: underline; }
-.dup-option-row {
-  display: flex; align-items: flex-start; gap: 8px; margin-top: 12px;
-  padding-top: 12px; border-top: 1px solid var(--border);
-}
-.dup-option-row label { font-family: var(--font-m); font-size: .74rem; color: var(--text); line-height: 1.4; }
-.dup-option-row .hint { display: block; font-size: .65rem; color: var(--subtext); margin-top: 2px; }
-.dup-select {
-  width: 100%; margin-top: 6px; padding: 7px 10px;
-  font-family: var(--font-m); font-size: .76rem;
-  border: 1px solid var(--border); border-radius: 7px; background: #fff; color: var(--text);
-}
-#dupSummary {
-  margin-top: 12px; padding: 10px 12px; border-radius: 8px;
-  background: #f0fdf4; border: 1px solid #bbf7d0;
-  font-family: var(--font-m); font-size: .72rem; color: #166534; display: none;
-}
-</style>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
 
 <?php
 // Build unit options HTML
@@ -744,26 +685,25 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
     <div class="title">Month End Inventory</div>
     <div class="subtitle">DATE: <?= $displayDate ?> &nbsp;·&nbsp; Total auto-calculates from Supplier Cost × End Inv. Num</div>
   </div>
-  <span style="background:rgba(255,255,255,.1);color:#fff;padding:5px 14px;
-               border-radius:20px;font-family:var(--font-m);font-size:.65rem;font-weight:600;align-self:flex-start">
+  <span class="dv-1">
     📌 Dois
   </span>
 </div>
 
 <!-- Controls -->
 <div class="inv-controls">
-  <form method="GET" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <select name="month" class="form-control" style="max-width:140px" onchange="this.form.submit()">
+  <form class="dv-2" method="GET">
+    <select name="month" class="form-control dv-3" onchange="this.form.submit()">
       <?php for($m=1;$m<=12;$m++): ?>
       <option value="<?=$m?>" <?=$fMonth==$m?'selected':''?>><?= $months[$m-1] ?></option>
       <?php endfor; ?>
     </select>
-    <select name="day" class="form-control" style="max-width:80px" onchange="this.form.submit()">
+    <select name="day" class="form-control dv-4" onchange="this.form.submit()">
       <?php for($d=1;$d<=$daysInMonth;$d++): ?>
       <option value="<?=$d?>" <?=$fDay==$d?'selected':''?>><?= str_pad($d,2,'0',STR_PAD_LEFT) ?></option>
       <?php endfor; ?>
     </select>
-    <select name="year" class="form-control" style="max-width:100px" onchange="this.form.submit()">
+    <select name="year" class="form-control dv-5" onchange="this.form.submit()">
       <?php for($y=date('Y')-5;$y<=date('Y')+10;$y++): ?>
       <option value="<?=$y?>" <?=$fYear==$y?'selected':''?>><?=$y?></option>
       <?php endfor; ?>
@@ -773,34 +713,35 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
             <?= empty($allRows) ? 'disabled title="No items on this date yet to duplicate"' : '' ?>>
       📋 Duplicate to Other Days
     </button>
+    <button type="button" class="btn btn-ghost" onclick="openImportModal()">⬆ Import Excel</button>
+    <button type="button" class="btn btn-ghost btn-clear-month" onclick="clearMonth()">🗑 Clear Month</button>
     <button type="button" class="btn btn-primary" onclick="addSection()">+ Add Section</button>
   </form>
 
-  <div style="position:relative;min-width:260px;flex:1;max-width:360px">
-    <input type="text" id="itemSearchInput" class="form-control" style="width:100%;padding-left:30px"
+  <div class="dv-6">
+    <input type="text" id="itemSearchInput" class="form-control dv-7"
            placeholder="Search item description…" oninput="filterByDesc(this.value)" autocomplete="off">
-    <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--subtext2);font-size:.75rem;pointer-events:none">🔍</span>
-    <button type="button" id="clearSearchBtn" onclick="clearSearch()"
-            style="display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);
-                   background:none;border:none;color:var(--subtext2);cursor:pointer;font-size:.85rem;padding:2px 4px">✕</button>
+    <span class="dv-8">🔍</span>
+    <button class="dv-9" type="button" id="clearSearchBtn" onclick="clearSearch()"
+           >✕</button>
   </div>
 </div>
-<div id="searchNoResults" style="display:none;font-family:var(--font-m);font-size:.72rem;color:var(--subtext2);margin:-10px 0 16px 2px">
+<div class="dv-10" id="searchNoResults">
   No items match “<span id="searchNoResultsTerm"></span>”.
 </div>
 
 <!-- KPI strip — all categories + grand total, click to filter -->
-<div class="inv-kpi" id="kpiStrip" style="grid-template-columns: repeat(<?= count($CATEGORIES)+1 ?>, 1fr)">
+<div class="inv-kpi" id="kpiStrip" data-cols="<?= count($CATEGORIES)+1 ?>">
   <?php foreach ($CATEGORIES as $ci => $cat):
     $val = $catTotals[$cat] ?? 0;
     $c = $CAT_COLORS[$ci % count($CAT_COLORS)];
   ?>
   <div class="inv-kpi-card" onclick="filterCategory(<?= $ci ?>)"
        data-cat-idx="<?= $ci ?>"
-       style="border-top:2px solid <?= $c ?>">
+       data-bt="<?= $c ?>">
     <div class="inv-kpi-label"><?= htmlspecialchars($cat) ?></div>
     <div class="inv-kpi-val" id="kpi_cat_<?= $ci ?>">
-      <?= $val > 0 ? number_format($val,2) : '<span style="color:var(--muted)">—</span>' ?>
+      <?= $val > 0 ? number_format($val,2) : '<span class="dv-11">—</span>' ?>
     </div>
     <div class="inv-kpi-hint">Click to filter</div>
   </div>
@@ -821,9 +762,9 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
 <div class="inv-section" id="section_<?= $catIdx ?>" data-cat="<?= htmlspecialchars($cat) ?>">
 
   <!-- Category header -->
-  <div class="inv-cat-head" style="background:<?= $catColor ?>">
+  <div class="inv-cat-head" data-bg="<?= $catColor ?>">
     <span><?= htmlspecialchars($cat) ?></span>
-    <div style="display:flex;align-items:center;gap:10px">
+    <div class="dv-12">
       <span class="inv-cat-total-badge" id="cat_total_badge_<?= $catIdx ?>">
         Total: <?= $catTotal > 0 ? number_format($catTotal,2) : '—' ?>
       </span>
@@ -857,6 +798,7 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
             <?php foreach($UNITS as $u): ?>
             <option value="<?=$u?>" <?= $r['unit']===$u?'selected':'' ?>><?=$u?></option>
             <?php endforeach; ?>
+            <?php if ($r['unit'] !== '' && !in_array($r['unit'], $UNITS, true)): ?><option value="<?= htmlspecialchars($r['unit']) ?>" selected><?= htmlspecialchars($r['unit']) ?></option><?php endif; ?>
           </select>
         </div>
         <div class="inv-cell">
@@ -874,9 +816,8 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
                  value="<?= ((float)$r['total_amount'] == 0) ? '' : $r['total_amount'] ?>" placeholder="0.00" readonly tabindex="-1">
         </div>
         <div class="inv-cell inv-action-cell">
-          <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-            <div style="display:flex;gap:3px">
-              <button class="btn-inv-save" onclick="saveRow(this,'<?= htmlspecialchars($cat) ?>',<?= $catIdx ?>)">Save</button>
+          <div class="dv-13">
+            <div class="dv-14">
               <button class="btn-inv-del"  onclick="deleteRow(this,<?= $catIdx ?>)">✕</button>
             </div>
             <div class="row-status"></div>
@@ -885,14 +826,14 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
       </div>
       <?php endforeach; ?>
     <?php else: ?>
-      <div class="inv-row empty-row-<?= $catIdx ?>" style="padding:14px 14px;font-family:var(--font-m);font-size:.72rem;color:var(--muted);text-align:center;display:block">
+      <div class="inv-row empty-row-<?= $catIdx ?> dv-27">
         No items yet — click Add Row
       </div>
     <?php endif; ?>
   </div>
 
   <!-- Add row -->
-  <div style="padding:4px 8px">
+  <div class="dv-15">
     <button class="btn-add-row" onclick="addRow(<?= $catIdx ?>,'<?= htmlspecialchars($cat) ?>')">
       + Add Row
     </button>
@@ -919,6 +860,14 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
 <div class="inv-grand-total">
   <div class="inv-grand-label">🏷 Grand Total — All Categories</div>
   <div class="inv-grand-val" id="grand_total_display"><?= $grandTotal > 0 ? number_format($grandTotal,2) : '0.00' ?></div>
+</div>
+<?php $__ch = meiChainInfo($pdo, $fYear, $fMonth); ?>
+<div class="dv-16" id="chainNote">
+  <?php if ($__ch['end'] !== null): ?>
+    ✓ Month-end total <b><?= number_format($__ch['end'],2) ?></b> is saved as COGS <b>END.</b> of <?= $months[$fMonth-1] ?> and the <b>BEG.</b> of <?= $months[$__ch['next_month']-1] ?> <?= $__ch['next_year'] ?>.
+  <?php else: ?>
+    Add items — the month-end total saves automatically and becomes COGS END. of <?= $months[$fMonth-1] ?> and the BEG. of <?= $months[$__ch['next_month']-1] ?> <?= $__ch['next_year'] ?>.
+  <?php endif; ?>
 </div>
 
   </div></div>
@@ -949,32 +898,32 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
 
       <div class="dup-month-nav">
         <button type="button" class="dup-nav-btn" onclick="dupGoToMonth(-1)" title="Previous month">◀</button>
-        <select id="dupBrowseMonth" class="dup-select" style="margin:0" onchange="dupBrowseSelectChange()"></select>
-        <select id="dupBrowseYear" class="dup-select" style="margin:0;max-width:90px" onchange="dupBrowseSelectChange()"></select>
+        <select id="dupBrowseMonth" class="dup-select dv-17" onchange="dupBrowseSelectChange()"></select>
+        <select id="dupBrowseYear" class="dup-select dv-18" onchange="dupBrowseSelectChange()"></select>
         <button type="button" class="dup-nav-btn" onclick="dupGoToMonth(1)" title="Next month">▶</button>
         <button type="button" class="dup-nav-btn dup-nav-today" onclick="dupBrowseTo(INV_YEAR, INV_MONTH)">This Month</button>
       </div>
 
-      <div class="dup-legend" style="margin-top:10px">
+      <div class="dup-legend dv-19">
         <span><span class="dot"></span> already has items</span>
-        <span style="opacity:.6">crossed out = current date</span>
+        <span class="dv-20">crossed out = current date</span>
       </div>
       <div class="dup-quicklinks">
         <a onclick="dupSelectAll()">Select all remaining days (this view)</a>
         <a onclick="dupClearAll()">Clear all selections</a>
       </div>
       <div class="dup-day-grid" id="dupDayGrid"></div>
-      <div id="dupSelectedNote" style="font-family:var(--font-m);font-size:.66rem;color:var(--subtext);margin-top:2px"></div>
+      <div class="dv-21" id="dupSelectedNote"></div>
 
       <div class="dup-option-row">
-        <input type="checkbox" id="dupCopyQty" style="margin-top:3px">
+        <input class="dv-22" type="checkbox" id="dupCopyQty">
         <label for="dupCopyQty">
           Also copy quantities &amp; totals
           <span class="hint">Leave unchecked to copy just the item list (description, unit, cost) with blank counts — best for a fresh daily tally.</span>
         </label>
       </div>
 
-      <div class="dup-option-row" style="border-top:none;padding-top:0;flex-direction:column;align-items:stretch">
+      <div class="dup-option-row dv-23">
         <label for="dupMode">If a picked day already has items:</label>
         <select id="dupMode" class="dup-select">
           <option value="skip">Skip that day (safest)</option>
@@ -988,6 +937,38 @@ foreach ($UNITS as $u) $unitOpts .= "<option value=\"$u\">$u</option>";
     <div class="modal-footer">
       <button class="modal-btn modal-btn-cancel" onclick="closeModal('duplicateModal')">Cancel</button>
       <button class="modal-btn modal-btn-primary" id="dupConfirmBtn" onclick="confirmDuplicate()">Duplicate</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import-from-Excel Modal -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal-box wide">
+    <div class="modal-header">⬆ Import from Excel</div>
+    <div class="modal-body">
+      Choose your inventory workbook (.xlsx). Pick the sheet and the date it belongs to — every item (description, unit, cost, end. inv. num) is brought in and the totals are computed for you.
+      <div class="imp-field"><label>Excel file</label><input type="file" id="impFile" accept=".xlsx" class="imp-file"></div>
+      <div id="impStep2" class="imp-hidden">
+        <div class="imp-field"><label>Sheet</label><select id="impSheet" class="dup-select" onchange="impSheetChanged()"></select></div>
+        <div class="imp-field"><label>Import into date</label><input type="date" id="impDate" class="modal-input" onchange="impPreview()"></div>
+        <div class="imp-field"><label>Section for the main list</label>
+          <select id="impSection" class="dup-select" onchange="impSectionChanged()">
+            <option value="__new__" selected>➕ New section…</option>
+            <?php foreach ($CATEGORIES as $c): ?><option value="<?= htmlspecialchars($c) ?>"><?= htmlspecialchars($c) ?></option><?php endforeach; ?>
+          </select>
+          <input type="text" id="impSectionNew" class="modal-input" placeholder="NEW SECTION NAME" maxlength="100" value="INVENTORY" oninput="impPreview()">
+          <span class="imp-hint">A list with its own title in the sheet (e.g. FRUITS&amp;VEGETABLES) goes to a section of that name, created if missing.</span>
+        </div>
+        <div class="imp-field"><label>If that date already has items</label>
+          <select id="impMode" class="dup-select"><option value="replace">Replace them with the Excel items</option><option value="append">Add the Excel items on top</option></select>
+        </div>
+        <div id="impPreview" class="imp-preview"></div>
+      </div>
+      <div class="modal-error" id="impError"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="modal-btn modal-btn-cancel" onclick="closeModal('importModal')">Cancel</button>
+      <button class="modal-btn modal-btn-primary" id="impGo" onclick="impRun()" disabled>Import</button>
     </div>
   </div>
 </div>
@@ -1031,7 +1012,69 @@ function calcTotal(el) {
 
 function markChanged(el) {
   // triggers recalc on non-numeric fields
-  refreshCatTotal(parseInt(el.closest('.inv-row').dataset.cat));
+  const row = el.closest('.inv-row');
+  refreshCatTotal(parseInt(row.dataset.cat));
+  scheduleAutoSave(row);
+}
+
+// ── Auto-save: a row saves by itself a moment after you stop typing ──
+const pendingRows = new Set();
+// POST and read the reply even if the server printed a warning around the JSON; report a readable error otherwise
+async function postJson(fd) {
+  let txt = '';
+  try {
+    const res = await fetch('dois_month_end_inv.php', {method:'POST', body:fd});
+    txt = await res.text();
+    try { return JSON.parse(txt); } catch (e) {}
+    const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { return JSON.parse(txt.slice(a, b + 1)); } catch (e) {} }
+    return {ok:false, msg:'Unexpected server reply: ' + txt.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,160)};
+  } catch (e) { return {ok:false, msg:'Network error — check your connection.'}; }
+}
+function rowStatus(row, text, color, hideAfter) {
+  const st = row.querySelector('.row-status'); if (!st) return;
+  st.textContent = text; st.style.color = color || ''; st.style.display = 'block';
+  if (hideAfter) setTimeout(() => { if (st.textContent === text) st.style.display = 'none'; }, hideAfter);
+}
+function scheduleAutoSave(row) {
+  clearTimeout(row._autoT);
+  pendingRows.add(row);
+  rowStatus(row, '…', 'var(--subtext)');
+  row._autoT = setTimeout(() => autoSaveRow(row), 900);
+}
+async function autoSaveRow(row) {
+  if (!row.isConnected) { pendingRows.delete(row); return; }
+  if (row._saving) { row._again = true; return; }
+  const id   = parseInt(row.dataset.id) || 0;
+  const desc = row.querySelector('.desc-input').value.trim();
+  if (id === 0) {
+    if (!desc) {                                                                          // needs an item name before it can be saved
+      const hasNum = Array.from(row.querySelectorAll('.num-input')).some(i => gv(i) > 0);
+      pendingRows.delete(row);
+      if (hasNum) rowStatus(row, '⚠ add item name', 'var(--accent3)'); else rowStatus(row, '');
+      return;
+    }
+  }
+  row._saving = true;
+  rowStatus(row, 'Saving…', 'var(--subtext)');
+  const section = row.closest('.inv-section');
+  row._savePromise = saveRow(row, section ? section.dataset.cat : '', parseInt(row.dataset.cat), true);
+  await row._savePromise;
+  row._saving = false;
+  if (row._deleted) return;
+  if (row._again) { row._again = false; scheduleAutoSave(row); } else pendingRows.delete(row);
+}
+// leaving a field saves its row right away (no need to wait for the pause)
+document.addEventListener('focusout', e => {
+  const row = e.target.closest && e.target.closest('.inv-row[data-id]');
+  if (row && pendingRows.has(row) && !row._saving) { clearTimeout(row._autoT); autoSaveRow(row); }
+});
+window.addEventListener('beforeunload', e => { if (pendingRows.size) { e.preventDefault(); e.returnValue = ''; } });
+
+const fmtMoney = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function showChain(ch) {
+  const el = document.getElementById('chainNote'); if (!el || !ch || ch.end === null || ch.end === undefined) return;
+  el.innerHTML = '✓ Month-end total <b>' + fmtMoney(ch.end) + '</b> is saved as COGS <b>END.</b> of ' + MONTH_NAMES[ch.month-1] + ' and the <b>BEG.</b> of ' + MONTH_NAMES[ch.next_month-1] + ' ' + ch.next_year + '.';
 }
 
 function refreshCatTotal(catIdx) {
@@ -1046,7 +1089,7 @@ function refreshCatTotal(catIdx) {
   if (badge) badge.textContent = `Total: ${fmt(sum)}`;
   // update KPI card
   const kpiEl = document.getElementById(`kpi_cat_${catIdx}`);
-  if (kpiEl) kpiEl.innerHTML = sum === 0 ? '<span style="color:var(--muted)">—</span>' : fmt(sum);
+  if (kpiEl) kpiEl.innerHTML = sum === 0 ? '<span class="dv-11">—</span>' : fmt(sum);
   refreshGrandTotal();
 }
 
@@ -1181,9 +1224,8 @@ function addRow(catIdx, catName) {
       <input type="number" step="0.01" class="inv-input total-input" value="" placeholder="0.00" readonly tabindex="-1">
     </div>
     <div class="inv-cell inv-action-cell">
-      <div style="display:flex;flex-direction:column;align-items:center;gap:2px">
-        <div style="display:flex;gap:3px">
-          <button class="btn-inv-save" onclick="saveRow(this,'${catName.replace(/'/g,"\\'")}',${catIdx})">Save</button>
+      <div class="dv-13">
+        <div class="dv-14">
           <button class="btn-inv-del" onclick="deleteRow(this,${catIdx})">✕</button>
         </div>
         <div class="row-status"></div>
@@ -1194,7 +1236,7 @@ function addRow(catIdx, catName) {
   div.querySelector('.desc-input').focus();
 }
 
-async function saveRow(btn, catName, catIdx) {
+async function saveRow(btn, catName, catIdx, auto) {
   const row    = btn.closest('.inv-row');
   const status = row.querySelector('.row-status');
   const rowId  = parseInt(row.dataset.id) || 0;
@@ -1210,14 +1252,17 @@ async function saveRow(btn, catName, catIdx) {
   // Warn if another row in this category already has the same description
   const dupExists = Array.from(row.parentElement.querySelectorAll('.inv-row[data-id] .desc-input'))
     .some(inp => inp !== row.querySelector('.desc-input') && inp.value.trim().toLowerCase() === desc.toLowerCase() && desc !== '');
-  if (dupExists && !confirm(`"${desc}" already exists in this category. Save it again anyway?`)) {
+  if (!auto && dupExists && !confirm(`"${desc}" already exists in this category. Save it again anyway?`)) {
     return;
   }
 
-  btn.textContent = '…'; btn.disabled = true;
+  if (!auto) { btn.textContent = '…'; btn.disabled = true; }
 
   const fd = new FormData();
+  if (!row._key) row._key = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   fd.append('ajax_save',    '1');
+  fd.append('client_key',   row._key);
+  fd.append('inv_date',     INV_DATE);
   fd.append('row_id',       rowId);
   fd.append('category',     catName);
   fd.append('sort_order',   sortOrd);
@@ -1227,14 +1272,14 @@ async function saveRow(btn, catName, catIdx) {
   fd.append('end_inv_num',  endInv);
 
   try {
-    const res  = await fetch('dois_month_end_inv.php', {method:'POST', body:fd});
-    const json = await res.json();
+    const json = await postJson(fd);
     if (json.ok) {
       row.dataset.id = json.id;
       // Update total from server
       row.querySelector('.total-input').value = parseFloat(json.total).toFixed(2);
       refreshCatTotal(catIdx);
-      status.textContent = '✓';
+      if (json.chain) showChain(json.chain);
+      status.textContent = '✓ Saved';
       status.style.color = 'var(--accent)';
       status.style.display = 'block';
       setTimeout(() => { status.style.display = 'none'; }, 2500);
@@ -1242,26 +1287,34 @@ async function saveRow(btn, catName, catIdx) {
       status.textContent = '❌';
       status.style.color = 'var(--accent2)';
       status.style.display = 'block';
-      alert('Error: ' + json.msg);
+      status.title = json.msg || '';
+      if (!auto) alert('Error: ' + json.msg);
     }
   } catch(e) {
-    alert('Network error');
+    if (auto) { status.textContent = '❌'; status.style.color = 'var(--accent2)'; status.style.display = 'block'; status.title = 'Network error — not saved'; }
+    else alert('Network error');
   }
-  btn.textContent = 'Save'; btn.disabled = false;
+  if (!auto) { btn.textContent = 'Save'; btn.disabled = false; }
 }
 
 async function deleteRow(btn, catIdx) {
   const row  = btn.closest('.inv-row');
+  const wasPending = pendingRows.has(row);
+  clearTimeout(row._autoT); pendingRows.delete(row);
+  // let a save that is still running finish first, so we delete the row that really exists in the database
+  if (row._savePromise) { try { await row._savePromise; } catch (e) {} }
   const id   = parseInt(row.dataset.id) || 0;
 
-  if (id > 0 && !confirm('Delete this item?')) return;
+  if (id > 0 && !confirm('Delete this item?')) { if (wasPending) scheduleAutoSave(row); return; }
 
   if (id > 0) {
     const fd = new FormData();
     fd.append('ajax_delete', '1');
     fd.append('row_id', id);
-    try { await fetch('dois_month_end_inv.php', {method:'POST', body:fd}); } catch(e) {}
+    const j = await postJson(fd);
+    if (!j.ok) { alert('Could not delete this item: ' + (j.msg || 'server error')); return; }   // keep the row so nothing looks deleted when it is not
   }
+  row._deleted = true;
 
   const tbody = row.parentElement;
   row.remove();
@@ -1376,7 +1429,7 @@ async function removeSection(catIdx, catName) {
       else alert(json.msg || 'Could not remove section.');
     }
   });
-}
+}  
 
 // ── Duplicate to Other Days ────────────────────────────────
 // dupSelectedDates holds full 'YYYY-MM-DD' strings, so selections can
@@ -1436,7 +1489,7 @@ async function dupBrowseTo(year, month) {
   }
 
   const grid = document.getElementById('dupDayGrid');
-  grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:14px;color:var(--subtext);font-family:var(--font-m);font-size:.72rem">Loading…</div>';
+  grid.innerHTML = '<div class="dv-24">Loading…</div>';
 
   const fd = new FormData();
   fd.append('ajax_month_counts', '1');
@@ -1448,10 +1501,10 @@ async function dupBrowseTo(year, month) {
     if (json.ok) {
       renderDupGrid(json.counts, json.days);
     } else {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:14px;color:#b91c1c;font-family:var(--font-m);font-size:.72rem">Could not load that month.</div>';
+      grid.innerHTML = '<div class="dv-25">Could not load that month.</div>';
     }
   } catch (e) {
-    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:14px;color:#b91c1c;font-family:var(--font-m);font-size:.72rem">Network error.</div>';
+    grid.innerHTML = '<div class="dv-25">Network error.</div>';
   }
 }
 
@@ -1547,9 +1600,142 @@ async function confirmDuplicate() {
   }
 }
 
+
+// ── Clear all items of this month ─────────────────────────
+function clearMonth() {
+  const days  = Object.keys(DAY_COUNTS).filter(d => +DAY_COUNTS[d] > 0);
+  const total = days.reduce((a, d) => a + (+DAY_COUNTS[d] || 0), 0);
+  const label = MONTH_NAMES[INV_MONTH - 1] + ' ' + INV_YEAR;
+  if (!total) { showConfirm({title: 'Clear Month', message: 'There are no saved items in <strong>' + label + '</strong> to clear.', btnLabel: 'OK', btnClass: 'modal-btn-primary', onConfirm: async () => {}}); return; }
+  showConfirm({
+    title: 'Clear ' + label + '?', danger: true,
+    message: 'This will permanently delete <strong>all ' + total + ' saved item(s)</strong> on <strong>' + days.length + ' day(s)</strong> of <strong>' + label + '</strong>.'
+           + '<br><br>Every date of this month is emptied (your sections stay). <strong>This cannot be undone.</strong>',
+    btnLabel: 'Yes, clear ' + label, btnClass: 'modal-btn-danger',
+    onConfirm: async () => {
+      const fd = new FormData(); fd.append('ajax_clear_month', '1'); fd.append('year', INV_YEAR); fd.append('month', INV_MONTH);
+      try {
+        const j = await (await fetch('dois_month_end_inv.php', {method: 'POST', body: fd})).json();
+        if (j.ok) location.reload(); else alert(j.msg || 'Could not clear the month.');
+      } catch (e) { alert('Network error — nothing was cleared.'); }
+    }
+  });
+}
+
+// ── Import from Excel ─────────────────────────────────────
+let impSheets = [];
+function impMsg(t) { const e = document.getElementById('impError'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; }
+function openImportModal() {
+  document.getElementById('impFile').value = '';
+  document.getElementById('impStep2').classList.add('imp-hidden');
+  document.getElementById('impGo').disabled = true;
+  impMsg('');
+  openModal('importModal');
+}
+function impForm(extra) {
+  const f = document.getElementById('impFile').files[0];
+  const fd = new FormData();
+  fd.append('xlsx', f);
+  for (const k in extra) fd.append(k, extra[k]);
+  return fd;
+}
+document.getElementById('impFile').addEventListener('change', async function () {
+  impMsg(''); document.getElementById('impGo').disabled = true;
+  document.getElementById('impStep2').classList.add('imp-hidden');
+  if (!this.files[0]) return;
+  impMsg('Reading the workbook…');
+  impAutoRun = false;
+  try {
+    const res = await fetch('dois_month_end_inv.php', {method: 'POST', body: impForm({ajax_import_inspect: '1'})});
+    const json = await res.json();
+    if (!json.ok) { impMsg(json.msg || 'Could not read the file.'); return; }
+    impSheets = json.sheets;
+    const sel = document.getElementById('impSheet'); sel.innerHTML = '';
+    let pick = 0, best = -1;
+    impSheets.forEach((s, i) => {
+      sel.appendChild(new Option(s.name + (s.date ? '  →  ' + s.date : ''), s.name));
+      // prefer a sheet whose name carries the year (e.g. "OCTOBER 31 2026"); the first sheet of the workbook is the newest
+      let score = 0;
+      if (s.explicit && s.date === INV_DATE) score = 3; else if (s.explicit && s.date.slice(0, 7) === INV_DATE.slice(0, 7)) score = 2;
+      if (score > best) { best = score; pick = i; }
+    });
+    sel.selectedIndex = pick;
+    impAutoRun = (impSheets.length === 1 || best >= 2);   // only auto-import when the right sheet is clear
+    impMsg('');
+    document.getElementById('impStep2').classList.remove('imp-hidden');
+    impSheetChanged();
+  } catch (e) { impMsg('Could not upload the file. Check your connection and the file size.'); }
+});
+function impSheetChanged() {
+  const name = document.getElementById('impSheet').value;
+  const s = impSheets.find(x => x.name === name);
+  document.getElementById('impDate').value = (s && s.date) ? s.date : INV_DATE;
+  impPreview();
+}
+function impSectionChanged() {
+  document.getElementById('impSectionNew').classList.toggle('imp-hidden', document.getElementById('impSection').value !== '__new__');
+  impPreview();
+}
+function impSectionName() {
+  const v = document.getElementById('impSection').value;
+  return v === '__new__' ? document.getElementById('impSectionNew').value.trim() : v;
+}
+const impMoney = n => Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+let impSeq = 0;
+let impAutoRun = false;   // set when a file was just chosen, so the first successful preview imports it straight away
+async function impPreview() {
+  const box = document.getElementById('impPreview'), go = document.getElementById('impGo');
+  const date = document.getElementById('impDate').value;
+  go.disabled = true; impMsg('');
+  if (!date) { box.textContent = 'Pick a date.'; return; }
+  const my = ++impSeq;
+  box.textContent = 'Checking the sheet…';
+  try {
+    const res = await fetch('dois_month_end_inv.php', {method: 'POST', body: impForm({
+      ajax_import_run: '1', dry: '1', sheet: document.getElementById('impSheet').value, inv_date: date,
+      section: impSectionName(), mode: document.getElementById('impMode').value})});
+    const j = await res.json();
+    if (my !== impSeq) return;
+    if (!j.ok) { box.textContent = ''; impMsg(j.msg || 'Could not read that sheet.'); return; }
+    const secs = Object.keys(j.sections).map(k => k + ' (' + j.sections[k] + ')').join(', ');
+    box.innerHTML = '<b>' + j.items + ' items</b> found (' + j.withQty + ' with a count) · computed total <b>' + impMoney(j.total) + '</b>'
+      + (j.excelTotal ? ' · Excel TOTAL ' + impMoney(j.excelTotal) : '') + '<br>Sections: ' + secs
+      + (j.existing ? '<br><span class="imp-warn">That date already has ' + j.existing + ' item(s).</span>' : '');
+    go.disabled = false;
+    // nothing saved on that date yet → import (save) automatically, no extra click
+    if (!j.existing && impAutoRun) { impAutoRun = false; impRun(); }
+  } catch (e) { if (my === impSeq) { box.textContent = ''; impMsg('Could not read that sheet.'); } }
+}
+document.getElementById('impMode').addEventListener('change', impPreview);
+async function impRun() {
+  const go = document.getElementById('impGo'), date = document.getElementById('impDate').value;
+  const mode = document.getElementById('impMode').value;
+  const existing = /already has (\d+)/.exec(document.getElementById('impPreview').textContent);
+  if (existing && mode === 'replace' && !confirm('Replace the ' + existing[1] + ' item(s) already saved on ' + date + '?')) return;
+  go.disabled = true; go.textContent = 'Importing…'; impMsg('');
+  try {
+    const res = await fetch('dois_month_end_inv.php', {method: 'POST', body: impForm({
+      ajax_import_run: '1', sheet: document.getElementById('impSheet').value, inv_date: date,
+      section: impSectionName(), mode: mode})});
+    const j = await res.json();
+    if (!j.ok) { impMsg(j.msg || 'Import failed.'); go.disabled = false; go.textContent = 'Import'; return; }
+    go.textContent = 'Imported ✓ ' + j.items;
+    const d = j.date.split('-');
+    setTimeout(() => { location.href = 'dois_month_end_inv.php?year=' + d[0] + '&month=' + parseInt(d[1]) + '&day=' + parseInt(d[2]); }, 700);
+  } catch (e) { impMsg('Network error while importing.'); go.disabled = false; go.textContent = 'Import'; }
+}
+
 // Initial grand total refresh
 document.addEventListener('DOMContentLoaded', refreshGrandTotal);
 </script>
-<script src="../assets/js/keynav.js"></script>
+<script src="../assets/js/keynav.js">
+// KPI strip: one column per section + the grand total, and each card's coloured top border (set here because they depend on the section list)
+(function () {
+  var strip = document.getElementById('kpiStrip');
+  if (strip) strip.style.gridTemplateColumns = 'repeat(' + (strip.dataset.cols || 1) + ', 1fr)';
+  document.querySelectorAll('[data-bg]').forEach(function (e) { e.style.background = e.dataset.bg; });
+  document.querySelectorAll('[data-bt]').forEach(function (e) { e.style.borderTop = '2px solid ' + e.dataset.bt; });
+})();
+</script>
 </body>
 </html>

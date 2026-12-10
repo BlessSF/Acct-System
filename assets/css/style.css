@@ -4425,75 +4425,75 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
  *  Selectors are scoped with :where() so specificity is unchanged.
  * ============================================================ */
 /* ── Page header ── */
-:where(body.sp-stella_month_end_inv) .inv-header {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-header {
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
   border-radius: var(--radius); padding: 20px 26px 16px;
   margin-bottom: 18px; display: flex; align-items: flex-start;
   justify-content: space-between; flex-wrap: wrap; gap: 12px;
 }
-:where(body.sp-stella_month_end_inv) .inv-header .eyebrow {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-header .eyebrow {
   font-family: var(--font-m); font-size: .58rem;
   text-transform: uppercase; letter-spacing: .14em;
   color: rgba(255,255,255,.4); margin-bottom: 4px;
 }
-:where(body.sp-stella_month_end_inv) .inv-header .title {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-header .title {
   font-size: 1.15rem; font-weight: 800; color: #fff; letter-spacing: -.02em;
 }
-:where(body.sp-stella_month_end_inv) .inv-header .subtitle {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-header .subtitle {
   font-family: var(--font-m); font-size: .67rem;
   color: rgba(255,255,255,.45); margin-top: 3px;
 }
 
 /* ── Controls ── */
-:where(body.sp-stella_month_end_inv) .inv-controls {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-controls {
   display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;
 }
 
 /* ── KPI strip ── */
-:where(body.sp-stella_month_end_inv) .inv-kpi {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 10px; margin-bottom: 20px;
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-card {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-card {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 12px 14px;
   cursor: pointer; transition: border-color .15s, box-shadow .15s, background .15s;
   user-select: none;
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-card:hover {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-card:hover {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(15,123,92,.08);
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-card.active-filter {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-card.active-filter {
   border-color: var(--accent);
   background: #f0fdf4;
   box-shadow: 0 0 0 3px rgba(15,123,92,.12);
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-card.grand-card {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-card.grand-card {
   border-top: 2px solid var(--accent);
   cursor: default;
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-card.grand-card:hover {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-card.grand-card:hover {
   border-color: var(--accent); box-shadow: none;
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-label {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-label {
   font-family: var(--font-m); font-size: .55rem; text-transform: uppercase;
   letter-spacing: .07em; color: var(--subtext); margin-bottom: 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-val {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-val {
   font-family: var(--font-m); font-size: .95rem; font-weight: 800;
   color: var(--accent3);
 }
-:where(body.sp-stella_month_end_inv) .inv-kpi-val.grand { font-size: 1.1rem; color: var(--accent); }
-:where(body.sp-stella_month_end_inv) .inv-kpi-hint {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-val.grand { font-size: 1.1rem; color: var(--accent); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-kpi-hint {
   font-family: var(--font-m); font-size: .55rem;
   color: var(--subtext); margin-top: 3px;
 }
 
 /* ── Date banner ── */
-:where(body.sp-stella_month_end_inv) .inv-date-banner {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-date-banner {
   background: #1e3a5f; color: #fff;
   padding: 9px 18px; border-radius: var(--radius) var(--radius) 0 0;
   font-family: var(--font-m); font-size: .68rem; font-weight: 700;
@@ -4501,7 +4501,7 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
 }
 
 /* ── Table wrapper ── */
-:where(body.sp-stella_month_end_inv) .inv-section {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-section {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -4511,46 +4511,46 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
 }
 
 /* ── Category header ── */
-:where(body.sp-stella_month_end_inv) .inv-cat-head {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 9px 16px;
   font-family: var(--font-m); font-size: .65rem; font-weight: 800;
   text-transform: uppercase; letter-spacing: .1em; color: #fff;
   background: #0f3d2e;
 }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-0 { background: #1e3a5f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-1 { background: #3d1f0f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-2 { background: #1f0f3d; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-3 { background: #3d0f1f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-4 { background: #0f3d1f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-5 { background: #1f3d0f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-6 { background: #3d2e0f; }
-:where(body.sp-stella_month_end_inv) .inv-cat-head.cat-7 { background: #0f2e3d; }
-:where(body.sp-stella_month_end_inv) .inv-cat-total-badge {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-0 { background: #1e3a5f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-1 { background: #3d1f0f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-2 { background: #1f0f3d; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-3 { background: #3d0f1f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-4 { background: #0f3d1f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-5 { background: #1f3d0f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-6 { background: #3d2e0f; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-head.cat-7 { background: #0f2e3d; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cat-total-badge {
   background: rgba(255,255,255,.15);
   padding: 3px 10px; border-radius: 12px;
   font-size: .62rem;
 }
 
 /* ── Column headers ── */
-:where(body.sp-stella_month_end_inv) .inv-col-head {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-col-head {
   display: grid;
   grid-template-columns: 1fr 110px 130px 120px 140px 100px;
   gap: 0;
   background: #1e3a5f;
   border-bottom: 1px solid #2d5480;
 }
-:where(body.sp-stella_month_end_inv) .inv-col-head div {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-col-head div {
   padding: 8px 10px;
   font-family: var(--font-m); font-size: .58rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: .07em; color: #fff;
   border-right: 1px solid #2d5480; text-align: center;
 }
-:where(body.sp-stella_month_end_inv) .inv-col-head div:first-child { text-align: left; padding-left: 14px; }
-:where(body.sp-stella_month_end_inv) .inv-col-head div:last-child { border-right: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-col-head div:first-child { text-align: left; padding-left: 14px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-col-head div:last-child { border-right: none; }
 
 /* ── Data rows ── */
-:where(body.sp-stella_month_end_inv) .inv-row {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-row {
   display: grid;
   grid-template-columns: 1fr 110px 130px 120px 140px 100px;
   gap: 0;
@@ -4558,46 +4558,46 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
   transition: background .1s;
   align-items: stretch;
 }
-:where(body.sp-stella_month_end_inv) .inv-row:hover { background: #f8fbff; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-row:hover { background: #f8fbff; }
 
-:where(body.sp-stella_month_end_inv) .inv-cell {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cell {
   border-right: 1px solid #eef0f3;
   display: flex; align-items: center;
 }
-:where(body.sp-stella_month_end_inv) .inv-cell:last-child { border-right: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cell:last-child { border-right: none; }
 
-:where(body.sp-stella_month_end_inv) .inv-input {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input {
   width: 100%; padding: 7px 10px;
   font-family: var(--font-m); font-size: .76rem; color: var(--text);
   background: transparent; border: none; outline: none;
   transition: background .12s, box-shadow .12s;
 }
-:where(body.sp-stella_month_end_inv) .inv-input:focus {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input:focus {
   background: #fff;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-:where(body.sp-stella_month_end_inv) .inv-input::placeholder { color: #a8b0ba; opacity: 1; font-weight: 400; }
-:where(body.sp-stella_month_end_inv) .inv-input.desc-input { font-size: .78rem; padding-left: 14px; }
-:where(body.sp-stella_month_end_inv) .inv-input.desc-input.desc-duplicate {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input::placeholder { color: #a8b0ba; opacity: 1; font-weight: 400; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input.desc-input { font-size: .78rem; padding-left: 14px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input.desc-input.desc-duplicate {
   background: #fff5f5;
   box-shadow: inset 0 0 0 2px #dc3545;
 }
-:where(body.sp-stella_month_end_inv) .inv-cell { position: relative; }
-:where(body.sp-stella_month_end_inv) .desc-dup-warn {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-cell { position: relative; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .desc-dup-warn {
   position: absolute; left: 14px; bottom: 1px;
   font-family: var(--font-m); font-size: .55rem; font-weight: 700;
   color: #dc3545; background: #fff; padding: 0 4px 0 0;
   pointer-events: none; line-height: 1;
 }
-:where(body.sp-stella_month_end_inv) .inv-input.num-input { text-align: right; }
-:where(body.sp-stella_month_end_inv) .inv-input.total-input {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input.num-input { text-align: right; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-input.total-input {
   background: #f0fdf4; color: var(--accent);
   font-weight: 700; cursor: default;
   text-align: right;
 }
 
 /* Unit select */
-:where(body.sp-stella_month_end_inv) .inv-unit-select {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-unit-select {
   width: 100%; padding: 7px 8px;
   font-family: var(--font-m); font-size: .74rem;
   background: transparent; border: none; outline: none;
@@ -4608,64 +4608,64 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
   background-position: right 6px center;
   padding-right: 20px;
 }
-:where(body.sp-stella_month_end_inv) .inv-unit-select:focus {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-unit-select:focus {
   background-color: #fff;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 /* Action cell */
-:where(body.sp-stella_month_end_inv) .inv-action-cell {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-action-cell {
   display: flex; gap: 4px; align-items: center;
   justify-content: center; padding: 4px 6px;
 }
-:where(body.sp-stella_month_end_inv) .btn-inv-save {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-save {
   padding: 4px 10px; background: var(--accent); color: #fff;
   border: none; border-radius: 5px; font-family: var(--font-m);
   font-size: .62rem; font-weight: 600; cursor: pointer;
   white-space: nowrap; transition: background .15s;
 }
-:where(body.sp-stella_month_end_inv) .btn-inv-save:hover { background: #0a6649; }
-:where(body.sp-stella_month_end_inv) .btn-inv-del {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-save:hover { background: #0a6649; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-del {
   padding: 4px 7px; background: transparent; color: var(--accent2);
   border: 1px solid rgba(220,53,69,.2); border-radius: 5px;
   font-size: .62rem; cursor: pointer; transition: background .15s;
 }
-:where(body.sp-stella_month_end_inv) .btn-inv-del:hover { background: rgba(220,53,69,.07); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-del:hover { background: rgba(220,53,69,.07); }
 
 /* Total row */
-:where(body.sp-stella_month_end_inv) .inv-total-row {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row {
   display: grid;
   grid-template-columns: 1fr 110px 130px 120px 140px 100px;
   background: #0f2d4a; border-top: 2px solid #1e3a5f;
 }
-:where(body.sp-stella_month_end_inv) .inv-total-row div {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row div {
   padding: 9px 10px;
   font-family: var(--font-m); font-size: .68rem; font-weight: 800;
   color: #fff; border-right: 1px solid #1e3a5f; text-align: right;
 }
-:where(body.sp-stella_month_end_inv) .inv-total-row div:first-child { text-align: left; padding-left: 14px; letter-spacing: .06em; text-transform: uppercase; }
-:where(body.sp-stella_month_end_inv) .inv-total-row div:last-child { border-right: none; }
-:where(body.sp-stella_month_end_inv) .inv-total-row div.total-val { color: #6ee7b7; font-size: .78rem; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row div:first-child { text-align: left; padding-left: 14px; letter-spacing: .06em; text-transform: uppercase; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row div:last-child { border-right: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row div.total-val { color: #6ee7b7; font-size: .78rem; }
 
 /* Grand total */
-:where(body.sp-stella_month_end_inv) .inv-grand-total {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-grand-total {
   background: var(--surface);
   border: 2px solid var(--accent);
   border-radius: var(--radius); padding: 16px 24px;
   display: flex; align-items: center; justify-content: space-between;
   margin-top: 8px;
 }
-:where(body.sp-stella_month_end_inv) .inv-grand-label {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-grand-label {
   font-family: var(--font-m); font-size: .8rem; font-weight: 800;
   text-transform: uppercase; letter-spacing: .1em; color: var(--accent);
 }
-:where(body.sp-stella_month_end_inv) .inv-grand-val {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-grand-val {
   font-family: var(--font-m); font-size: 1.4rem; font-weight: 800;
   color: var(--accent);
 }
 
 /* Add row btn */
-:where(body.sp-stella_month_end_inv) .btn-add-row {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-add-row {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 14px; background: transparent;
   border: 1px dashed var(--border2); border-radius: 7px;
@@ -4673,129 +4673,129 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
   cursor: pointer; transition: all .15s; width: 100%;
   justify-content: center; margin: 4px 0;
 }
-:where(body.sp-stella_month_end_inv) .btn-add-row:hover {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-add-row:hover {
   background: #f0fdf4; border-color: var(--accent); color: var(--accent);
 }
 
 /* Save status */
-:where(body.sp-stella_month_end_inv) .row-status {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .row-status {
   font-family: var(--font-m); font-size: .58rem;
   color: var(--accent); display: none;
   text-align: center; padding: 2px 0;
 }
 
 @media (max-width: 900px) {
-  :where(body.sp-stella_month_end_inv) #kpiStrip { grid-template-columns: repeat(3, 1fr) !important; }
-  :where(body.sp-stella_month_end_inv) .inv-col-head, :where(body.sp-stella_month_end_inv) .inv-row, :where(body.sp-stella_month_end_inv) .inv-total-row {
+  :where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) #kpiStrip { grid-template-columns: repeat(3, 1fr) !important; }
+  :where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-col-head, :where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-row, :where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-total-row {
     grid-template-columns: 1fr 90px 110px 100px 120px 90px;
   }
 }
 
 /* ── Delete-section button (on category header) ── */
-:where(body.sp-stella_month_end_inv) .btn-inv-del-section {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-del-section {
   background: rgba(255,255,255,.12); border: none; color: #fff;
   width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
   font-size: .7rem; line-height: 1; flex-shrink: 0;
 }
-:where(body.sp-stella_month_end_inv) .btn-inv-del-section:hover { background: rgba(255,90,90,.4); }
-:where(body.sp-stella_month_end_inv) .inv-section-empty-note {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .btn-inv-del-section:hover { background: rgba(255,90,90,.4); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .inv-section-empty-note {
   text-align: center; padding: 40px 20px; font-family: var(--font-m);
   font-size: .8rem; color: var(--muted); background: var(--surface);
   border: 1px dashed var(--border); border-radius: var(--radius);
 }
 
 /* ── Modals ── */
-:where(body.sp-stella_month_end_inv) .modal-overlay {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-overlay {
   position: fixed; inset: 0; background: rgba(10,12,20,.55);
   backdrop-filter: blur(2px); display: none;
   align-items: center; justify-content: center; z-index: 9999; padding: 16px;
 }
-:where(body.sp-stella_month_end_inv) .modal-overlay.active { display: flex; }
-:where(body.sp-stella_month_end_inv) .modal-box {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-overlay.active { display: flex; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-box {
   background: var(--surface); width: 420px; max-width: 100%;
   border-radius: 14px; overflow: hidden;
   box-shadow: 0 20px 60px rgba(0,0,0,.35);
   animation: modalPop-sp-stella_month_end_inv .15s ease;
 }
 @keyframes modalPop-sp-stella_month_end_inv { from{transform:scale(.96);opacity:0} to{transform:scale(1);opacity:1} }
-:where(body.sp-stella_month_end_inv) .modal-header {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-header {
   background: #1a1a2e; color: #fff; padding: 16px 20px;
   font-family: var(--font-m); font-size: .85rem; font-weight: 800; letter-spacing: .02em;
 }
-:where(body.sp-stella_month_end_inv) .modal-header.danger { background: #3a1414; }
-:where(body.sp-stella_month_end_inv) .modal-body { padding: 20px; font-family: var(--font-m); font-size: .8rem; color: var(--text); line-height: 1.6; }
-:where(body.sp-stella_month_end_inv) .modal-input {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-header.danger { background: #3a1414; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-body { padding: 20px; font-family: var(--font-m); font-size: .8rem; color: var(--text); line-height: 1.6; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-input {
   width: 100%; margin-top: 12px; padding: 10px 14px;
   font-family: var(--font-m); font-size: .85rem; text-transform: uppercase;
   border: 1px solid var(--border); border-radius: 8px; outline: none;
   background: #fff; color: var(--text); transition: border-color .15s;
 }
-:where(body.sp-stella_month_end_inv) .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,123,92,.1); }
-:where(body.sp-stella_month_end_inv) .modal-error { color: #b91c1c; font-size: .72rem; margin-top: 8px; display: none; }
-:where(body.sp-stella_month_end_inv) .modal-footer {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,123,92,.1); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-error { color: #b91c1c; font-size: .72rem; margin-top: 8px; display: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-footer {
   padding: 14px 20px; display: flex; justify-content: flex-end; gap: 8px;
   border-top: 1px solid var(--border); background: #fafbfc;
 }
-:where(body.sp-stella_month_end_inv) .modal-btn { padding: 9px 16px; border-radius: 8px; font-family: var(--font-m); font-size: .75rem; font-weight: 700; cursor: pointer; border: none; }
-:where(body.sp-stella_month_end_inv) .modal-btn-cancel { background: #eef0f3; color: var(--text); }
-:where(body.sp-stella_month_end_inv) .modal-btn-cancel:hover { background: #e2e5ea; }
-:where(body.sp-stella_month_end_inv) .modal-btn-primary { background: var(--accent); color: #fff; }
-:where(body.sp-stella_month_end_inv) .modal-btn-primary:hover { background: #0a6b50; }
-:where(body.sp-stella_month_end_inv) .modal-btn-danger { background: #b91c1c; color: #fff; }
-:where(body.sp-stella_month_end_inv) .modal-btn-danger:hover { background: #991616; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn { padding: 9px 16px; border-radius: 8px; font-family: var(--font-m); font-size: .75rem; font-weight: 700; cursor: pointer; border: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-cancel { background: #eef0f3; color: var(--text); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-cancel:hover { background: #e2e5ea; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-primary { background: var(--accent); color: #fff; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-primary:hover { background: #0a6b50; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-danger { background: #b91c1c; color: #fff; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-btn-danger:hover { background: #991616; }
 
 /* ── Duplicate-to-other-days modal ── */
-:where(body.sp-stella_month_end_inv) .modal-box.wide { width: 480px; }
-:where(body.sp-stella_month_end_inv) .dup-day-grid {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .modal-box.wide { width: 480px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-grid {
   display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
   margin: 10px 0 14px;
 }
-:where(body.sp-stella_month_end_inv) .dup-day-chip {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip {
   position: relative; display: flex; align-items: center; justify-content: center;
   height: 34px; border: 1px solid var(--border); border-radius: 7px;
   font-family: var(--font-m); font-size: .72rem; font-weight: 700;
   cursor: pointer; user-select: none; background: #fff; color: var(--text);
   transition: all .12s;
 }
-:where(body.sp-stella_month_end_inv) .dup-day-chip:hover { border-color: var(--accent); }
-:where(body.sp-stella_month_end_inv) .dup-day-chip.checked { background: var(--accent); border-color: var(--accent); color: #fff; }
-:where(body.sp-stella_month_end_inv) .dup-day-chip.has-data::after {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip:hover { border-color: var(--accent); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip.checked { background: var(--accent); border-color: var(--accent); color: #fff; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip.has-data::after {
   content: ''; position: absolute; top: 3px; right: 3px;
   width: 6px; height: 6px; border-radius: 50%; background: #f59e0b;
 }
-:where(body.sp-stella_month_end_inv) .dup-day-chip.has-data.checked::after { background: #fff; }
-:where(body.sp-stella_month_end_inv) .dup-day-chip.is-source { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
-:where(body.sp-stella_month_end_inv) .dup-month-nav {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip.has-data.checked::after { background: #fff; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-day-chip.is-source { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-month-nav {
   display: flex; align-items: center; gap: 6px; margin-top: 12px;
 }
-:where(body.sp-stella_month_end_inv) .dup-nav-btn {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-nav-btn {
   flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--border);
   border-radius: 7px; background: #fff; color: var(--text); cursor: pointer;
   font-family: var(--font-m); font-size: .72rem; font-weight: 700;
 }
-:where(body.sp-stella_month_end_inv) .dup-nav-btn:hover { border-color: var(--accent); background: #f0fdf4; }
-:where(body.sp-stella_month_end_inv) .dup-nav-today { margin-left: auto; color: var(--accent3); }
-:where(body.sp-stella_month_end_inv) .dup-month-nav .dup-select { flex: 1; }
-:where(body.sp-stella_month_end_inv) .dup-legend {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-nav-btn:hover { border-color: var(--accent); background: #f0fdf4; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-nav-today { margin-left: auto; color: var(--accent3); }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-month-nav .dup-select { flex: 1; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-legend {
   display: flex; align-items: center; gap: 14px; font-family: var(--font-m);
   font-size: .64rem; color: var(--subtext); margin-bottom: 10px;
 }
-:where(body.sp-stella_month_end_inv) .dup-legend span { display: flex; align-items: center; gap: 5px; }
-:where(body.sp-stella_month_end_inv) .dup-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block; }
-:where(body.sp-stella_month_end_inv) .dup-quicklinks { display: flex; gap: 12px; margin-bottom: 4px; }
-:where(body.sp-stella_month_end_inv) .dup-quicklinks a { font-family: var(--font-m); font-size: .68rem; color: var(--accent3); cursor: pointer; text-decoration: underline; }
-:where(body.sp-stella_month_end_inv) .dup-option-row {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-legend span { display: flex; align-items: center; gap: 5px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-legend .dot { width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-quicklinks { display: flex; gap: 12px; margin-bottom: 4px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-quicklinks a { font-family: var(--font-m); font-size: .68rem; color: var(--accent3); cursor: pointer; text-decoration: underline; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-option-row {
   display: flex; align-items: flex-start; gap: 8px; margin-top: 12px;
   padding-top: 12px; border-top: 1px solid var(--border);
 }
-:where(body.sp-stella_month_end_inv) .dup-option-row label { font-family: var(--font-m); font-size: .74rem; color: var(--text); line-height: 1.4; }
-:where(body.sp-stella_month_end_inv) .dup-option-row .hint { display: block; font-size: .65rem; color: var(--subtext); margin-top: 2px; }
-:where(body.sp-stella_month_end_inv) .dup-select {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-option-row label { font-family: var(--font-m); font-size: .74rem; color: var(--text); line-height: 1.4; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-option-row .hint { display: block; font-size: .65rem; color: var(--subtext); margin-top: 2px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .dup-select {
   width: 100%; margin-top: 6px; padding: 7px 10px;
   font-family: var(--font-m); font-size: .76rem;
   border: 1px solid var(--border); border-radius: 7px; background: #fff; color: var(--text);
 }
-:where(body.sp-stella_month_end_inv) #dupSummary {
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) #dupSummary {
   margin-top: 12px; padding: 10px 12px; border-radius: 8px;
   background: #f0fdf4; border: 1px solid #bbf7d0;
   font-family: var(--font-m); font-size: .72rem; color: #166534; display: none;
@@ -5017,15 +5017,15 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
 }
 
 /* ── stella_month_end_inv.php — Import from Excel modal ── */
-:where(body.sp-stella_month_end_inv) .imp-field { margin-top: 12px; }
-:where(body.sp-stella_month_end_inv) .imp-field > label { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--subtext); margin-bottom: 4px; }
-:where(body.sp-stella_month_end_inv) .imp-file { width: 100%; font-family: var(--font-m); font-size: .74rem; }
-:where(body.sp-stella_month_end_inv) .imp-hint { display: block; font-size: .64rem; color: var(--subtext); margin-top: 4px; line-height: 1.4; }
-:where(body.sp-stella_month_end_inv) .imp-hidden { display: none !important; }
-:where(body.sp-stella_month_end_inv) .imp-preview { margin-top: 14px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: .74rem; line-height: 1.6; color: #14532d; }
-:where(body.sp-stella_month_end_inv) .imp-warn { color: #b45309; font-weight: 700; }
-:where(body.sp-stella_month_end_inv) #importModal .modal-input { width: 100%; }
-:where(body.sp-stella_month_end_inv) #importModal .dup-select { width: 100%; max-width: none; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-field { margin-top: 12px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-field > label { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--subtext); margin-bottom: 4px; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-file { width: 100%; font-family: var(--font-m); font-size: .74rem; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-hint { display: block; font-size: .64rem; color: var(--subtext); margin-top: 4px; line-height: 1.4; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-hidden { display: none !important; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-preview { margin-top: 14px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: .74rem; line-height: 1.6; color: #14532d; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) .imp-warn { color: #b45309; font-weight: 700; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) #importModal .modal-input { width: 100%; }
+:where(body.sp-stella_month_end_inv, body.sp-dois_month_end_inv) #importModal .dup-select { width: 100%; max-width: none; }
 /* ═══ Dois — Summary Report (moved from dois_summary_report.php) ═══ */
 :where(body.page-dois_summary) .page-content { padding: 20px 24px !important; overflow-x: hidden; }
 /* ── Scroll container ── */
@@ -5319,3 +5319,31 @@ body.page-dois_sales_report.sr2 .sub-row .sub-inp:not(.num):focus { position: re
 :where(body.sp-dois_cogs_monitoring) .dsm-in { width: 150px; text-align: right; }
 :where(body.sp-dois_cogs_monitoring) .dsm-box:nth-child(2) { flex: 2 1 560px; }
 :where(body.sp-dois_cogs_monitoring) .dsm-t td { padding: 6px 8px; }
+
+/* inline style attributes of dois_month_end_inv.php moved here */
+:where(body.sp-dois_month_end_inv) .dv-1 { background:rgba(255,255,255,.1) !important;color:#fff !important;padding:5px 14px !important;border-radius:20px !important;font-family:var(--font-m) !important;font-size:.65rem !important;font-weight:600 !important;align-self:flex-start !important; }
+:where(body.sp-dois_month_end_inv) .dv-2 { display:flex !important;gap:8px !important;align-items:center !important;flex-wrap:wrap !important; }
+:where(body.sp-dois_month_end_inv) .dv-3 { max-width:140px !important; }
+:where(body.sp-dois_month_end_inv) .dv-4 { max-width:80px !important; }
+:where(body.sp-dois_month_end_inv) .dv-5 { max-width:100px !important; }
+:where(body.sp-dois_month_end_inv) .dv-6 { position:relative !important;min-width:260px !important;flex:1 !important;max-width:360px !important; }
+:where(body.sp-dois_month_end_inv) .dv-7 { width:100% !important;padding-left:30px !important; }
+:where(body.sp-dois_month_end_inv) .dv-8 { position:absolute !important;left:10px !important;top:50% !important;transform:translateY(-50%) !important;color:var(--subtext2) !important;font-size:.75rem !important;pointer-events:none !important; }
+:where(body.sp-dois_month_end_inv) .dv-9 { display:none !important;position:absolute !important;right:8px !important;top:50% !important;transform:translateY(-50%) !important;background:none !important;border:none !important;color:var(--subtext2) !important;cursor:pointer !important;font-size:.85rem !important;padding:2px 4px !important; }
+:where(body.sp-dois_month_end_inv) .dv-10 { display:none !important;font-family:var(--font-m) !important;font-size:.72rem !important;color:var(--subtext2) !important;margin:-10px 0 16px 2px !important; }
+:where(body.sp-dois_month_end_inv) .dv-11 { color:var(--muted) !important; }
+:where(body.sp-dois_month_end_inv) .dv-12 { display:flex !important;align-items:center !important;gap:10px !important; }
+:where(body.sp-dois_month_end_inv) .dv-13 { display:flex !important;flex-direction:column !important;align-items:center !important;gap:2px !important; }
+:where(body.sp-dois_month_end_inv) .dv-14 { display:flex !important;gap:3px !important; }
+:where(body.sp-dois_month_end_inv) .dv-15 { padding:4px 8px !important; }
+:where(body.sp-dois_month_end_inv) .dv-16 { margin:10px 0 0 !important;padding:10px 14px !important;border-radius:10px !important;background:#ecfdf5 !important;border:1px solid #a7f3d0 !important;color:#065f46 !important;font-family:var(--font-m) !important;font-size:.74rem !important; }
+:where(body.sp-dois_month_end_inv) .dv-17 { margin:0 !important; }
+:where(body.sp-dois_month_end_inv) .dv-18 { margin:0 !important;max-width:90px !important; }
+:where(body.sp-dois_month_end_inv) .dv-19 { margin-top:10px !important; }
+:where(body.sp-dois_month_end_inv) .dv-20 { opacity:.6 !important; }
+:where(body.sp-dois_month_end_inv) .dv-21 { font-family:var(--font-m) !important;font-size:.66rem !important;color:var(--subtext) !important;margin-top:2px !important; }
+:where(body.sp-dois_month_end_inv) .dv-22 { margin-top:3px !important; }
+:where(body.sp-dois_month_end_inv) .dv-23 { border-top:none !important;padding-top:0 !important;flex-direction:column !important;align-items:stretch !important; }
+:where(body.sp-dois_month_end_inv) .dv-24 { grid-column:1/-1 !important;text-align:center !important;padding:14px !important;color:var(--subtext) !important;font-family:var(--font-m) !important;font-size:.72rem !important; }
+:where(body.sp-dois_month_end_inv) .dv-25 { grid-column:1/-1 !important;text-align:center !important;padding:14px !important;color:#b91c1c !important;font-family:var(--font-m) !important;font-size:.72rem !important; }
+:where(body.sp-dois_month_end_inv) .dv-27 { padding:14px 14px !important;font-family:var(--font-m) !important;font-size:.72rem !important;color:var(--muted) !important;text-align:center !important;display:block !important; }
