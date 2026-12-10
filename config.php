@@ -4,10 +4,10 @@
 //  Edit these credentials to match your MySQL setup
 // ============================================================
 
-define('DB_HOST', '127.0.0.1:3306');
-define('DB_NAME', 'u405258244_saleshub');
-define('DB_USER', 'u405258244_multipliers');
-define('DB_PASS', '@|aM$m!jV9');
+define('DB_HOST', '127.0.0.1');
+define('DB_NAME', 'acct');
+define('DB_USER', 'root');
+define('DB_PASS', '');
 define('DB_CHARSET', 'utf8mb4');
 
 define('APP_NAME', 'SalesHub');
