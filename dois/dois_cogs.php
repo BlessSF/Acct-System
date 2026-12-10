@@ -106,6 +106,7 @@ function cogsSuggest(PDO $pdo, string $date): array {
     }
     $w = $pdo->prepare("SELECT COALESCE(SUM(purchases),0) FROM dois_expenses WHERE expense_date > ? AND expense_date <= ?");
     $w->execute([$lower, $date]); $purc = round((float)$w->fetchColumn(), 2);
+    if ($date === date('Y-m-t', strtotime($ms))) $purc = round($purc + commiNet($pdo, $y, $m), 2);   // month-end row = Disbursement purchases + Purchases by Commi total (same as the Excel's PURC.)
     $end = 0.0;
     if ($date === date('Y-m-t', strtotime($ms))) {      // month-end row → suggest the Month End Inventory total
         $end = function_exists('doisMeiGrandTotal') ? (float)(doisMeiGrandTotal($pdo, $y, $m) ?? 0) : 0.0;
@@ -166,6 +167,23 @@ if (function_exists('doisCogsSyncEnd')) {
 }
 try { cogsApplyChain($pdo, $fYear, $fMonth); } catch (Throwable $e) {}
 try { if (function_exists('expSyncCogsPurchases')) expSyncCogsPurchases($pdo, 'dois_cogs', 'dois_expenses', 'Dois', null, false); } catch (Throwable $e) {}
+
+// ── The month's COGS row is created automatically once the month has data (BEG. / PURC. / END. come from the other pages) ──
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['ajax_suggest']) && !isset($_GET['ajax_state']) && !isset($_GET['export'])) {
+    try {
+        $__c = $pdo->prepare("SELECT COUNT(*) FROM dois_cogs WHERE store_name='Dois' AND cogs_year=? AND cogs_month=?");
+        $__c->execute([$fYear, $fMonth]);
+        if ((int)$__c->fetchColumn() === 0) {
+            $__d  = date('Y-m-t', strtotime(sprintf('%04d-%02d-01', $fYear, $fMonth)));
+            $__s  = cogsSuggest($pdo, $__d);
+            if ($__s['beg'] != 0 || $__s['purc'] != 0 || $__s['end_inv'] != 0) {
+                $__cos = round($__s['beg'] + $__s['purc'] - $__s['end_inv'], 2);
+                $pdo->prepare("INSERT INTO dois_cogs (cogs_date, cogs_year, cogs_month, store_name, beg, purc, end_inv, cos, mktg_cost, saved_by) VALUES (?,?,?,'Dois',?,?,?,?,0,'Auto')")
+                    ->execute([$__d, $fYear, $fMonth, $__s['beg'], $__s['purc'], $__s['end_inv'], $__cos]);
+            }
+        }
+    } catch (Throwable $e) {}
+}
 
 // ── AJAX: suggestion for a new row ───────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['ajax_suggest'])) {
@@ -538,11 +556,10 @@ include '../layout.php';
 <div class="sx-11 dc-12">
   <span class="sx-10">🧾</span>
   <span>
-    <strong>PURC.</strong> for a new row is auto-filled from the
-    <strong>Dois Expenses ledger's Purchases total</strong> for
+    <strong>PURC.</strong> = the <strong>Dois Expenses ledger's Purchases total</strong> (Other Purchases) + the <strong>Purchases by Commi</strong> total below, for
     <?= $months[$fMonth-1] . ' ' . $fYear ?>:
-    <strong class="dc-13"><?= number_format($purcAuto,2) ?></strong>
-    <?php if ($purcAuto == 0): ?>
+    <strong class="dc-13"><?= number_format($purcAuto + $commiNetNow,2) ?></strong>
+    <?php if ($purcAuto + $commiNetNow == 0): ?>
       <span class="dc-9"> — No Purchases entries found for this month yet.</span>
     <?php endif; ?>
     — you can still edit it.
