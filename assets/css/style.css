@@ -5358,3 +5358,35 @@ body.page-dois_sales_report.sr2 .sub-row .sub-inp:not(.num):focus { position: re
 :where(body.sp-dois_month_end_inv) .dv-24 { grid-column:1/-1 !important;text-align:center !important;padding:14px !important;color:var(--subtext) !important;font-family:var(--font-m) !important;font-size:.72rem !important; }
 :where(body.sp-dois_month_end_inv) .dv-25 { grid-column:1/-1 !important;text-align:center !important;padding:14px !important;color:#b91c1c !important;font-family:var(--font-m) !important;font-size:.72rem !important; }
 :where(body.sp-dois_month_end_inv) .dv-27 { padding:14px 14px !important;font-family:var(--font-m) !important;font-size:.72rem !important;color:var(--muted) !important;text-align:center !important;display:block !important; }
+
+/* ═══ Dois COGS + COGS Monitoring: orange (Dois colour) instead of the green accent ═══ */
+body.sp-dois_cogs_monitoring .btn-primary, body.sp-dois_cogs .btn-primary { background: #ea580c; border-color: #ea580c; color: #fff; }
+body.sp-dois_cogs_monitoring .btn-primary:hover, body.sp-dois_cogs .btn-primary:hover { background: #c2410c; border-color: #c2410c; }
+body.sp-dois_cogs_monitoring .dm-tab-on { background: #ea580c; color: #fff; }
+body.sp-dois_cogs_monitoring .dm-6 { color: #c2410c !important; }
+body.sp-dois_cogs_monitoring .dm-7 { background: #ffedd5 !important; color: #c2410c !important; }
+body.sp-dois_cogs_monitoring .sx-2 { border-color: #fdba74 !important; color: #c2410c !important; background: #fff7ed !important; }
+body.sp-dois_cogs_monitoring .lg.cg { background: rgba(234, 88, 12, .35); }
+body.sp-dois_cogs_monitoring .cogs-tbl thead th.g-cogs { background-image: linear-gradient(rgba(234, 88, 12, .18), rgba(234, 88, 12, .18)); }
+body.sp-dois_cogs_monitoring .cogs-tbl .ci.cg { background: rgba(234, 88, 12, .07); }
+body.sp-dois_cogs_monitoring .cogs-tbl .ci:focus { border-color: #ea580c; box-shadow: 0 0 0 2px rgba(234, 88, 12, .2); }
+body.sp-dois_cogs_monitoring .badge-ok { background: rgba(234, 88, 12, .12); color: #c2410c; border-color: rgba(234, 88, 12, .3); }
+body.sp-dois_cogs_monitoring .row-st { color: #c2410c; }
+body.sp-dois_cogs_monitoring .btn-add { background: rgba(234, 88, 12, .06); border-color: rgba(234, 88, 12, .4); color: #c2410c; }
+body.sp-dois_cogs_monitoring .btn-add:hover { background: rgba(234, 88, 12, .12); }
+body.sp-dois_cogs_monitoring .srcbar, body.sp-dois_cogs .srcbar { background: #fff7ed; border-color: #fed7aa; color: #7c2d12; }
+body.sp-dois_cogs_monitoring .srcbtn, body.sp-dois_cogs .srcbtn { border-color: #fdba74; color: #9a3412; }
+body.sp-dois_cogs_monitoring .srcbtn.on, body.sp-dois_cogs .srcbtn.on, body.sp-dois_cogs_monitoring .srcpill { background: #ea580c; border-color: #ea580c; color: #fff; }
+body.sp-dois_cogs_monitoring .srcnote a, body.sp-dois_cogs .srcmsg { color: #c2410c; }
+body.sp-dois_cogs_monitoring .cogs-tbl th.src-used::after { color: #c2410c; }
+body.sp-dois_cogs_monitoring .dsm-in:focus { border-color: #ea580c; box-shadow: 0 0 0 3px rgba(234, 88, 12, .18); }
+body.sp-dois_cogs .kpi-val.green, body.sp-dois_cogs .commi-tbl .grand { color: #c2410c; }
+body.sp-dois_cogs .commi-tbl .commi-auto { color: #c2410c; background: #ffedd5; }
+body.sp-dois_cogs .commi-tbl td.ro.rowtotal { color: #7c2d12; background: #fff7ed; }
+body.sp-dois_cogs .sx-23 { border-top-color: #ea580c !important; }
+body.sp-dois_cogs .dc-c-green { color: #c2410c; }
+body.sp-dois_cogs .form-control:focus { border-color: #ea580c; }
+body.sp-dois_cogs .cogs-header { background: linear-gradient(135deg, #7c2d12, #c2410c); border-color: #c2410c; }
+body.sp-dois_cogs .commi-head, body.sp-dois_cogs .dc-3 { background: #9a3412 !important; }
+body.sp-dois_cogs .commi-tbl td.ro.stella { color: #7c2d12; background: #ffedd5; }
+body.sp-dois_cogs_monitoring .section-title span { color: #ea580c; }
