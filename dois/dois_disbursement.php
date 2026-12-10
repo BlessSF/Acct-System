@@ -486,6 +486,20 @@ include '../layout.php';
 ?>
 
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script>
+/* If style.css did not load completely (slow / dropped request), load it again instead of showing an unstyled page */
+(function () {
+  function ok() { return getComputedStyle(document.documentElement).getPropertyValue('--css-ok').trim() === '1'; }
+  function fix() {
+    if (ok()) return;
+    var l = document.querySelector('link[href*="assets/css/style.css"]'); if (!l) return;
+    var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = l.href.replace(/[?&]r=\d+/, '') + (l.href.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
+    n.onload = function () { if (!ok()) again(); }; n.onerror = again; document.head.appendChild(n);
+  }
+  function again() { try { if (!sessionStorage.getItem('cssRetry')) { sessionStorage.setItem('cssRetry', '1'); location.reload(); } } catch (e) {} }
+  window.addEventListener('load', function () { setTimeout(fix, 150); if (ok()) { try { sessionStorage.removeItem('cssRetry'); } catch (e) {} } });
+})();
+</script>
 
 <!-- Header -->
 <div class="sx-34 section-header dz-1">
@@ -719,7 +733,7 @@ function markDirty(el) {
 function setRowState(row, state) {
     const rs = row.querySelector('.rs');
     if (!rs) return;
-    const map = { ok:['✓ saved','rs-ok'], dirty:['edited · Enter','rs-dirty'], 'new':['Enter to save','rs-new'], saving:['saving…','rs-new'], err:['not saved','rs-err'] };
+    const map = { ok:['✓ saved','rs-ok'], dirty:['edited · saves when you leave','rs-dirty'], 'new':['Enter or click away to save','rs-new'], saving:['saving…','rs-new'], err:['not saved','rs-err'] };
     const m = map[state] || map['new'];
     rs.textContent = m[0]; rs.className = 'rs ' + m[1];
 }
@@ -870,7 +884,7 @@ function addRow(focus = true, dateVal = '') {
       <td><input type="text" class="sx-7 di num dz-13" data-col="net_of_vat" value="" readonly tabindex="-1"></td>
       <td><input type="text" class="di" data-col="particular"     value="" placeholder="—" oninput="markDirty(this)"></td>
       <td class="sx-6 td-act-sticky" >
-        <span class="rs rs-new">Enter to save</span>
+        <span class="rs rs-new">Enter or click away to save</span>
       </td>`;
     tbody.appendChild(tr);
     if (focus) tr.querySelector('[data-col="tin"]')?.focus();
@@ -949,6 +963,28 @@ document.addEventListener('keydown', async function (e) {
         saveRow(row);
     }
 }, true);
+
+// ── Auto-save when you leave a row (so nothing is lost if you click away or Tab out without pressing Enter) ──
+document.addEventListener('focusout', function (e) {
+    const row = e.target.closest ? e.target.closest('#dsb-tbody tr') : null;
+    if (!row) return;
+    setTimeout(async () => {
+        if (row.contains(document.activeElement)) return;          // still inside the same row
+        if (document.querySelector('.ac-list.open') && row.querySelector('.ac-list.open')) return;   // picking from the supplier list
+        if (!row.isConnected || row._saving || row.dataset.dirty !== '1') return;
+        if (!row.dataset.id) {                                     // brand-new row: only save once it has the basics
+            const g = parseFloat((row.querySelector('[data-col="gross"]').value || '0').replace(/,/g, '')) || 0;
+            if (!row.querySelector('[data-col="account_title"]').value || g <= 0) {
+                const rs = row.querySelector('.rs'); if (rs) { rs.textContent = 'not saved · needs Account Title + Gross'; rs.className = 'rs rs-err'; }
+                return;
+            }
+        }
+        await saveRow(row);
+    }, 200);
+});
+window.addEventListener('beforeunload', function (e) {
+    if (document.querySelector('#dsb-tbody tr[data-dirty="1"]')) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // ── Delete row ─────────────────────────────────────────────
 async function deleteRow(btn) {

@@ -545,6 +545,20 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
 })();
 </script>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script>
+/* If style.css did not load completely (slow / dropped request), load it again instead of showing an unstyled page */
+(function () {
+  function ok() { return getComputedStyle(document.documentElement).getPropertyValue('--css-ok').trim() === '1'; }
+  function fix() {
+    if (ok()) return;
+    var l = document.querySelector('link[href*="assets/css/style.css"]'); if (!l) return;
+    var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = l.href.replace(/[?&]r=\d+/, '') + (l.href.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
+    n.onload = function () { if (!ok()) again(); }; n.onerror = again; document.head.appendChild(n);
+  }
+  function again() { try { if (!sessionStorage.getItem('cssRetry')) { sessionStorage.setItem('cssRetry', '1'); location.reload(); } } catch (e) {} }
+  window.addEventListener('load', function () { setTimeout(fix, 150); if (ok()) { try { sessionStorage.removeItem('cssRetry'); } catch (e) {} } });
+})();
+</script>
 
 <script>
 const LIMIT = <?= COGS_LIMIT ?>;
@@ -724,6 +738,16 @@ async function deleteRow(btn) {
 }
 
 document.querySelectorAll('#cogsTbody tr').forEach(tr => { wire(tr); calc(tr); });
+// Refresh-proof: the browser must not refill the boxes with old values on reload, the notice must not repeat, and every row/total is recalculated
+(function () {
+  document.querySelectorAll('input').forEach(i => { if (i.type !== 'file' && i.type !== 'checkbox') i.setAttribute('autocomplete', 'off'); });
+  try { const u = new URL(location.href); if (u.searchParams.has('imported') || u.searchParams.has('cleared')) { u.searchParams.delete('imported'); u.searchParams.delete('cleared'); history.replaceState(null, '', u.pathname + u.search); } } catch (e) {}
+  const redo = () => { try { document.querySelectorAll('#cogsTbody tr').forEach(calc); totals(); } catch (e) {} };
+  window.addEventListener('pageshow', redo);
+  window.addEventListener('load', redo);
+})();
+// Every day of the month is always listed (blank days are not saved until you type in them), so a reload looks the same as before
+addMonthDays();
 totals();
 
 /* ============ Clear the whole month (with confirmation) ============ */

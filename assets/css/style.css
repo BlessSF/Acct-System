@@ -5386,7 +5386,9 @@ body.sp-dois_cogs .commi-tbl td.ro.rowtotal { color: #7c2d12; background: #fff7e
 body.sp-dois_cogs .sx-23 { border-top-color: #ea580c !important; }
 body.sp-dois_cogs .dc-c-green { color: #c2410c; }
 body.sp-dois_cogs .form-control:focus { border-color: #ea580c; }
-body.sp-dois_cogs .cogs-header { background: linear-gradient(135deg, #7c2d12, #c2410c); border-color: #c2410c; }
 body.sp-dois_cogs .commi-head, body.sp-dois_cogs .dc-3 { background: #9a3412 !important; }
 body.sp-dois_cogs .commi-tbl td.ro.stella { color: #7c2d12; background: #ffedd5; }
 body.sp-dois_cogs_monitoring .section-title span { color: #ea580c; }
+
+/* end-of-file marker: pages check this to know the whole stylesheet loaded */
+:root { --css-ok: 1; }
