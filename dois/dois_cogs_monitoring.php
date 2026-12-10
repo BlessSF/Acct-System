@@ -347,6 +347,21 @@ function rowHtml(array $r): string {
 }
 $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['entry_date'] = ''; $blank['id'] = 0;
 ?>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script>
+/* If style.css did not load completely (slow / dropped request), load it again instead of showing an unstyled page */
+(function () {
+  function ok() { return getComputedStyle(document.documentElement).getPropertyValue('--css-ok').trim() === '1'; }
+  function fix() {
+    if (ok()) return;
+    var l = document.querySelector('link[href*="assets/css/style.css"]'); if (!l) return;
+    var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = l.href.replace(/[?&]r=\d+/, '') + (l.href.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
+    n.onload = function () { if (!ok()) again(); }; n.onerror = again; document.head.appendChild(n);
+  }
+  function again() { try { if (!sessionStorage.getItem('cssRetry')) { sessionStorage.setItem('cssRetry', '1'); location.reload(); } } catch (e) {} }
+  window.addEventListener('load', function () { setTimeout(fix, 150); if (ok()) { try { sessionStorage.removeItem('cssRetry'); } catch (e) {} } });
+})();
+</script>
 
 <div class="section-header">
   <div>
@@ -542,21 +557,6 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
   window.addEventListener('load', fit); window.addEventListener('resize', fit);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
   setTimeout(fit, 300);
-})();
-</script>
-<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
-<script>
-/* If style.css did not load completely (slow / dropped request), load it again instead of showing an unstyled page */
-(function () {
-  function ok() { return getComputedStyle(document.documentElement).getPropertyValue('--css-ok').trim() === '1'; }
-  function fix() {
-    if (ok()) return;
-    var l = document.querySelector('link[href*="assets/css/style.css"]'); if (!l) return;
-    var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = l.href.replace(/[?&]r=\d+/, '') + (l.href.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
-    n.onload = function () { if (!ok()) again(); }; n.onerror = again; document.head.appendChild(n);
-  }
-  function again() { try { if (!sessionStorage.getItem('cssRetry')) { sessionStorage.setItem('cssRetry', '1'); location.reload(); } } catch (e) {} }
-  window.addEventListener('load', function () { setTimeout(fix, 150); if (ok()) { try { sessionStorage.removeItem('cssRetry'); } catch (e) {} } });
 })();
 </script>
 
