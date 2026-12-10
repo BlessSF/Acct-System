@@ -500,32 +500,33 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
   <div class="note">NOTE: COST OF GOODS SHOULD NOT EXCEED <?= COGS_LIMIT ?>% · changes save automatically</div>
 
   <div class="dsm">
-    <div class="dsm-box">
-      <div class="dsm-h">TOTAL COGS LESS MKTG. PULL-OUT</div>
-      <table class="dsm-t">
-        <tr><td>TOTAL COGS</td><td class="r" id="smCogs">0.00</td><td></td></tr>
-        <tr><td>TOTAL MKTG PULL-OUT AT COST</td><td class="r" id="smMkt">0.00</td><td></td></tr>
-        <tr class="dsm-b"><td>TOTAL COGS less mktg. pull-out</td><td class="r" id="smLess">0.00</td><td class="r" id="smLessPct"></td></tr>
-      </table>
-    </div>
-    <div class="dsm-box">
-      <div class="dsm-h">PURCHASES</div>
-      <table class="dsm-t">
-        <tr class="dsm-th"><td>COMMI</td><td>DIRECT PURCHASES</td><td>TOTAL PURCHASES</td><td>TOTAL SALES</td><td>COGS %</td></tr>
-        <tr class="dsm-b"><td class="r" id="pCommi">0.00</td><td class="r" id="pDirect">0.00</td><td class="r" id="pTotal">0.00</td><td class="r" id="pSales">0.00</td><td class="r" id="pPct"></td></tr>
-      </table>
-    </div>
-    <div class="dsm-box">
-      <div class="dsm-h">TARGET SALES &amp; EXPENSES TO REACH 45%</div>
-      <table class="dsm-t">
-        <tr><td>TARGET SALES</td><td class="r"><input class="ci num dsm-in" id="tgSales" type="text" inputmode="decimal" autocomplete="off" value="<?= number_format($targetSales, 2) ?>"></td></tr>
-        <tr><td>TOTAL EXPENSES TO REACH THE 45%</td><td class="r" id="tgExp">0.00</td></tr>
-        <tr><td>REMAINING EXPENSES (PRA ND MGLAPAW COGS)</td><td class="r" id="tgRemExp">0.00</td></tr>
-        <tr><td>REMAINING SALES TO REACH THE TARGET <span class="sub">(− = still short)</span></td><td class="r" id="tgRemSales">0.00</td></tr>
-        <tr><td>PER DAY FOR THE <b id="tgDays">0</b> DAY(S) LEFT IN THE MONTH</td><td class="r" id="tgPerDay"></td></tr>
-      </table>
-    </div>
+    <section class="dsm-card">
+      <h3 class="dsm-title">Total COGS less mktg. pull-out</h3>
+      <div class="dsm-row"><span class="dsm-k">Total COGS</span><span class="dsm-v" id="smCogs">0.00</span></div>
+      <div class="dsm-row"><span class="dsm-k">Total mktg pull-out at cost</span><span class="dsm-v" id="smMkt">0.00</span></div>
+      <div class="dsm-row dsm-sum"><span class="dsm-k">COGS less pull-out</span><span class="dsm-v"><span id="smLess">0.00</span> <small id="smLessPct"></small></span></div>
+    </section>
+    <section class="dsm-card">
+      <h3 class="dsm-title">Purchases</h3>
+      <div class="dsm-tiles">
+        <div class="dsm-tile"><span class="dsm-k">Commi</span><span class="dsm-v" id="pCommi">0.00</span></div>
+        <div class="dsm-tile"><span class="dsm-k">Direct purchases</span><span class="dsm-v" id="pDirect">0.00</span></div>
+        <div class="dsm-tile dsm-sum"><span class="dsm-k">Total purchases</span><span class="dsm-v" id="pTotal">0.00</span></div>
+        <div class="dsm-tile"><span class="dsm-k">Total sales</span><span class="dsm-v" id="pSales">0.00</span></div>
+        <div class="dsm-tile dsm-sum"><span class="dsm-k">COGS %</span><span class="dsm-v" id="pPct">&ndash;</span></div>
+      </div>
+    </section>
+    <section class="dsm-card">
+      <h3 class="dsm-title">Target sales &amp; expenses to reach 45%</h3>
+      <label class="dsm-field" for="tgSales"><span class="dsm-k">Target sales</span>
+        <input class="dsm-in" id="tgSales" type="text" inputmode="decimal" autocomplete="off" value="<?= number_format($targetSales, 2) ?>"></label>
+      <div class="dsm-row"><span class="dsm-k">Expenses allowed at 45%</span><span class="dsm-v" id="tgExp">0.00</span></div>
+      <div class="dsm-row"><span class="dsm-k">Remaining expenses <small>(pra nd mglapaw COGS)</small></span><span class="dsm-v" id="tgRemExp">0.00</span></div>
+      <div class="dsm-row"><span class="dsm-k">Remaining sales to target <small>(minus = still short)</small></span><span class="dsm-v" id="tgRemSales">0.00</span></div>
+      <div class="dsm-row dsm-sum"><span class="dsm-k">Per day, <b id="tgDays">0</b> day(s) left</span><span class="dsm-v" id="tgPerDay">&ndash;</span></div>
+    </section>
   </div>
+</div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -619,13 +620,13 @@ function totals() {
   const commi = COMMI_SRC === 'rhea' ? (T.rhea_copy || 0) : (T.sm_kitchen_copy || 0);
   const direct = (T.gulay || 0) + (T.direct_purchases || 0) + (T.other_expenses || 0);      // =F41+G41+H41
   put('pCommi', fmt(commi)); put('pDirect', fmt(direct)); put('pTotal', fmt(commi + direct)); put('pSales', fmt(S));
-  put('pPct', S > 0 ? pctS((commi + direct) / S * 100) : '');
+  put('pPct', S > 0 ? pctS((commi + direct) / S * 100) : '–');
   const tg = numOf(el('tgSales') ? el('tgSales').value : 0), exp45 = tg * TARGET_PCT / 100;
   put('tgExp', fmt(exp45)); put('tgRemExp', fmt(exp45 - (T.cogs || 0)));
   const remS = S - tg; put('tgRemSales', fmt(remS));
   const left = LAST_DAY - lastDay; put('tgDays', String(Math.max(left, 0)));
-  put('tgPerDay', left > 0 ? fmt(remS / left) : '');
-  const rs = el('tgRemSales'); if (rs) rs.classList.toggle('neg', remS < 0);
+  put('tgPerDay', left > 0 ? fmt(remS / left) : '–');
+  const rs = el('tgRemSales'); if (rs) { rs.classList.toggle('neg', remS < 0); rs.classList.toggle('pos', remS >= 0 && tg > 0); }
 }
 document.addEventListener('DOMContentLoaded', () => {
   const t = document.getElementById('tgSales'); if (!t) return;

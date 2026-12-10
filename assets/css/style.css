@@ -5306,19 +5306,30 @@ body.page-dois_sales_report.sr2 .sub-row .sub-inp:not(.num):focus { position: re
 :where(body.sp-dois_cogs_monitoring) .dm-tab-on { background: var(--accent); color: #031a12; }
 
 /* dois_cogs_monitoring.php: summary under the table (total COGS less mktg pull-out, purchases, target sales) */
-:where(body.sp-dois_cogs_monitoring) .dsm { display: flex; flex-wrap: wrap; gap: 14px; padding: 14px 16px 18px; }
-:where(body.sp-dois_cogs_monitoring) .dsm-box { border: 1px solid #bbf7d0; border-radius: 10px; background: #fff; overflow: hidden; min-width: 300px; flex: 1 1 340px; }
-:where(body.sp-dois_cogs_monitoring) .dsm-h { background: #14532d; color: #fff; font-size: .68rem; font-weight: 800; letter-spacing: .04em; padding: 7px 12px; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t { width: 100%; border-collapse: collapse; font-size: .78rem; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t td { padding: 6px 12px; border-top: 1px solid #ecfdf5; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t td.r { text-align: right; font-family: var(--font-m); font-weight: 700; white-space: nowrap; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t td.neg { color: #b91c1c; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t .sub { font-size: .62rem; color: #6b7280; font-weight: 600; }
-:where(body.sp-dois_cogs_monitoring) .dsm-b td { background: #f0fdf4; font-weight: 800; }
-:where(body.sp-dois_cogs_monitoring) .dsm-th td { font-size: .62rem; font-weight: 800; color: #166534; text-align: center; background: #f7fee7; }
-:where(body.sp-dois_cogs_monitoring) .dsm-in { width: 150px; text-align: right; }
-:where(body.sp-dois_cogs_monitoring) .dsm-box:nth-child(2) { flex: 2 1 560px; }
-:where(body.sp-dois_cogs_monitoring) .dsm-t td { padding: 6px 8px; }
+:where(body.sp-dois_cogs_monitoring) .dsm { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(380px, 1.7fr) minmax(300px, 1.1fr); gap: 16px; padding: 16px; align-items: start; }
+@media (max-width: 1150px) { :where(body.sp-dois_cogs_monitoring) .dsm { grid-template-columns: 1fr; } }
+:where(body.sp-dois_cogs_monitoring) .dsm-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 18px 8px; }
+:where(body.sp-dois_cogs_monitoring) .dsm-title { margin: 0 0 6px; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; }
+:where(body.sp-dois_cogs_monitoring) .dsm-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; border-top: 1px solid #f1f3f5; font-size: .8rem; }
+:where(body.sp-dois_cogs_monitoring) .dsm-k { color: #4b5563; font-size: .78rem; }
+:where(body.sp-dois_cogs_monitoring) .dsm-k small { display: block; color: #9ca3af; font-size: .64rem; margin-top: 1px; }
+:where(body.sp-dois_cogs_monitoring) .dsm-v { font-family: var(--font-m); font-weight: 600; color: #111827; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+:where(body.sp-dois_cogs_monitoring) .dsm-v small { font-size: .68rem; color: #6b7280; font-weight: 600; margin-left: 6px; }
+:where(body.sp-dois_cogs_monitoring) .dsm-sum { border-top: 2px solid #e5e7eb; }
+:where(body.sp-dois_cogs_monitoring) .dsm-sum .dsm-k { color: #111827; font-weight: 700; }
+:where(body.sp-dois_cogs_monitoring) .dsm-sum .dsm-v { font-size: 1rem; font-weight: 800; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tiles { display: grid; grid-template-columns: repeat(5, 1fr); }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 12px; border-left: 1px solid #f1f3f5; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile:first-child { border-left: 0; padding-left: 0; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile .dsm-k { min-height: 2.4em; font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #6b7280; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile .dsm-v { text-align: left; font-size: .95rem; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile.dsm-sum { border-top: 0; }
+:where(body.sp-dois_cogs_monitoring) .dsm-tile.dsm-sum .dsm-k { font-weight: 700; color: #374151; }
+:where(body.sp-dois_cogs_monitoring) .dsm-field { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 9px 0 12px; }
+:where(body.sp-dois_cogs_monitoring) .dsm-in { width: 170px; padding: 7px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; font-family: var(--font-m); font-size: .95rem; font-weight: 700; text-align: right; color: #111827; }
+:where(body.sp-dois_cogs_monitoring) .dsm-in:focus { outline: none; border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .15); }
+:where(body.sp-dois_cogs_monitoring) .dsm-v.neg { color: #b91c1c; }
+:where(body.sp-dois_cogs_monitoring) .dsm-v.pos { color: #15803d; }
 
 /* inline style attributes of dois_month_end_inv.php moved here */
 :where(body.sp-dois_month_end_inv) .dv-1 { background:rgba(255,255,255,.1) !important;color:#fff !important;padding:5px 14px !important;border-radius:20px !important;font-family:var(--font-m) !important;font-size:.65rem !important;font-weight:600 !important;align-self:flex-start !important; }
