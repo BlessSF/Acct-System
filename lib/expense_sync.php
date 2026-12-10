@@ -250,6 +250,20 @@ function expSyncCreateExpenses(PDO $pdo, string $table = 'h_expenses'): void {
     PRIMARY KEY (`id`),
     KEY `idx_date` (`expense_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+    // Self-repair: a table restored from a database export can lose its PRIMARY KEY / AUTO_INCREMENT on `id`
+    // (every new row then fails or gets id 0, so Disbursement entries never reach the Expenses ledger / COGS).
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM `$table` LIKE 'id'")->fetch(PDO::FETCH_ASSOC);
+        if ($col && stripos((string)$col['Extra'], 'auto_increment') === false) {
+            $bad = (int)$pdo->query("SELECT COUNT(*) FROM `$table` WHERE id = 0 OR id IN (SELECT id FROM (SELECT id FROM `$table` GROUP BY id HAVING COUNT(*) > 1) d)")->fetchColumn();
+            if ($bad > 0 || $col['Key'] !== 'PRI') {
+                $pdo->exec("SET @exp_i := 0");
+                $pdo->exec("UPDATE `$table` SET id = (@exp_i := @exp_i + 1) ORDER BY expense_date, updated_at");
+            }
+            if ($col['Key'] === 'PRI') $pdo->exec("ALTER TABLE `$table` MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+            else                       $pdo->exec("ALTER TABLE `$table` ADD PRIMARY KEY (`id`), MODIFY `id` int(11) NOT NULL AUTO_INCREMENT");
+        }
+    } catch (Throwable $e) {}
 }
 
 // Backwards-compatible wrapper (H branch).
@@ -269,9 +283,10 @@ const EXP_SYNC_DEFAULTS = EXP_SYNC_H_DEFAULTS;
  */
 // Which COGS Monitoring "BILLING TO COMMI (COGS)" column feeds the STELLA line for a month:
 // 'rhea' (default) or 'kitchen'. Saved per month in stella_cogs_monitoring_set (changed by the buttons).
-function stellaCommiSource(PDO $pdo, int $y, int $m): string {
+function stellaCommiSource(PDO $pdo, int $y, int $m, string $setTable = 'stella_cogs_monitoring_set'): string {
+    $setTable = preg_replace('/[^a-z0-9_]/i', '', $setTable);
     try {
-        $q = $pdo->prepare("SELECT commi_source FROM stella_cogs_monitoring_set WHERE ym=?");
+        $q = $pdo->prepare("SELECT commi_source FROM `$setTable` WHERE ym=?");
         $q->execute([sprintf('%04d-%02d', $y, $m)]);
         if ($q->fetchColumn() === 'kitchen') return 'kitchen';
     } catch (Throwable $e) {}
@@ -282,12 +297,15 @@ function stellaCommiSource(PDO $pdo, int $y, int $m): string {
 //   stella_cogs -> STELLA = month total of COGS Monitoring's BILLING TO COMMI (COGS) column,
 //   RHEA COPY (default) or STELLA KITCHEN COPY, whichever is selected for that month.
 function expCommiAutoTotal(PDO $pdo, string $cogsTable, int $y, int $m): float {
-    if ($cogsTable !== 'stella_cogs') return 0.0;
-    $col = (stellaCommiSource($pdo, $y, $m) === 'kitchen') ? 'sm_kitchen_copy' : 'rhea_copy';
+    // branch COGS table => [COGS Monitoring table, store name]
+    $map = ['stella_cogs' => ['stella_cogs_monitoring', 'Stella'], 'dois_cogs' => ['dois_cogs_monitoring', 'Dois']];
+    if (!isset($map[$cogsTable])) return 0.0;
+    [$monTable, $store] = $map[$cogsTable];
+    $col = (stellaCommiSource($pdo, $y, $m, $monTable . '_set') === 'kitchen') ? 'sm_kitchen_copy' : 'rhea_copy';
     try {
         $from = sprintf('%04d-%02d-01', $y, $m);
-        $q = $pdo->prepare("SELECT COALESCE(SUM(`$col`),0) FROM `stella_cogs_monitoring` WHERE store_name=? AND entry_date BETWEEN ? AND ?");
-        $q->execute(['Stella', $from, date('Y-m-t', strtotime($from))]);
+        $q = $pdo->prepare("SELECT COALESCE(SUM(`$col`),0) FROM `$monTable` WHERE store_name=? AND entry_date BETWEEN ? AND ?");
+        $q->execute([$store, $from, date('Y-m-t', strtotime($from))]);
         return round((float)$q->fetchColumn(), 2);
     } catch (Throwable $e) { return 0.0; }
 }
@@ -296,31 +314,38 @@ function expCommiAutoTotal(PDO $pdo, string $cogsTable, int $y, int $m): float {
 // The grand total is the one for the LAST day of the month that has inventory entries
 // (the page keeps one list per day, and "Duplicate to Other Days" copies it, so the days must not be added up).
 // Returns null when the month has no inventory entries yet.
-function stellaMeiGrandTotal(PDO $pdo, int $y, int $m): ?float {
+function stellaMeiGrandTotal(PDO $pdo, int $y, int $m, string $meiTable = 'stella_month_end_inv', string $store = 'Stella'): ?float {
+    $meiTable = preg_replace('/[^a-z0-9_]/i', '', $meiTable);
     try {
-        $q = $pdo->prepare("SELECT MAX(inv_date) FROM stella_month_end_inv WHERE store_name='Stella' AND inv_year=? AND inv_month=?");
-        $q->execute([$y, $m]);
+        $q = $pdo->prepare("SELECT MAX(inv_date) FROM `$meiTable` WHERE store_name=? AND inv_year=? AND inv_month=?");
+        $q->execute([$store, $y, $m]);
         $d = $q->fetchColumn();
         if (!$d) return null;
-        $q = $pdo->prepare("SELECT COALESCE(SUM(total_amount),0) FROM stella_month_end_inv WHERE store_name='Stella' AND inv_date=?");
-        $q->execute([$d]);
+        $q = $pdo->prepare("SELECT COALESCE(SUM(total_amount),0) FROM `$meiTable` WHERE store_name=? AND inv_date=?");
+        $q->execute([$store, $d]);
         return round((float)$q->fetchColumn(), 2);
     } catch (Throwable $e) { return null; }
 }
 // Puts the grand total into that month's COGS END. (recomputing COS), then copies it into next month's BEG.
-function stellaCogsSyncEnd(PDO $pdo, int $y, int $m): void {
-    $end = stellaMeiGrandTotal($pdo, $y, $m);
+function stellaCogsSyncEnd(PDO $pdo, int $y, int $m, string $cogsTable = 'stella_cogs', string $meiTable = 'stella_month_end_inv', string $store = 'Stella'): void {
+    $cogsTable = preg_replace('/[^a-z0-9_]/i', '', $cogsTable);
+    $end = stellaMeiGrandTotal($pdo, $y, $m, $meiTable, $store);
     if ($end === null) return;
     try {
-        $pdo->prepare("UPDATE stella_cogs SET end_inv=?, cos=beg + purc - mktg_cost - ?
-                       WHERE store_name='Stella' AND cogs_year=? AND cogs_month=? AND ABS(end_inv - ?) > 0.004")
-            ->execute([$end, $end, $y, $m, $end]);
+        $pdo->prepare("UPDATE `$cogsTable` SET end_inv=?, cos=beg + purc - mktg_cost - ?
+                       WHERE store_name=? AND cogs_year=? AND cogs_month=? AND ABS(end_inv - ?) > 0.004")
+            ->execute([$end, $end, $store, $y, $m, $end]);
         $ny = $y; $nm = $m + 1; if ($nm > 12) { $nm = 1; $ny++; }
-        $pdo->prepare("UPDATE stella_cogs SET beg=?, cos=? + purc - mktg_cost - end_inv
-                       WHERE store_name='Stella' AND cogs_year=? AND cogs_month=? AND ABS(beg - ?) > 0.004")
-            ->execute([$end, $end, $ny, $nm, $end]);
+        $pdo->prepare("UPDATE `$cogsTable` SET beg=?, cos=? + purc - mktg_cost - end_inv
+                       WHERE store_name=? AND cogs_year=? AND cogs_month=? AND ABS(beg - ?) > 0.004")
+            ->execute([$end, $end, $store, $ny, $nm, $end]);
     } catch (Throwable $e) {}
 }
+
+// ── Dois: same helpers, pointed at the Dois tables ──
+function doisCommiSource(PDO $pdo, int $y, int $m): string { return stellaCommiSource($pdo, $y, $m, 'dois_cogs_monitoring_set'); }
+function doisMeiGrandTotal(PDO $pdo, int $y, int $m): ?float { return stellaMeiGrandTotal($pdo, $y, $m, 'dois_month_end_inv', 'Dois'); }
+function doisCogsSyncEnd(PDO $pdo, int $y, int $m): void { stellaCogsSyncEnd($pdo, $y, $m, 'dois_cogs', 'dois_month_end_inv', 'Dois'); }
 
 require_once __DIR__ . '/h_fs_source.php';   // H "Source" switch (Copy of SUM / original Sum)
 
