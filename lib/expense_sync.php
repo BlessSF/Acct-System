@@ -283,14 +283,15 @@ const EXP_SYNC_DEFAULTS = EXP_SYNC_H_DEFAULTS;
  */
 // Which COGS Monitoring "BILLING TO COMMI (COGS)" column feeds the STELLA line for a month:
 // 'rhea' (default) or 'kitchen'. Saved per month in stella_cogs_monitoring_set (changed by the buttons).
-function stellaCommiSource(PDO $pdo, int $y, int $m, string $setTable = 'stella_cogs_monitoring_set'): string {
+function stellaCommiSource(PDO $pdo, int $y, int $m, string $setTable = 'stella_cogs_monitoring_set', string $default = 'rhea'): string {
     $setTable = preg_replace('/[^a-z0-9_]/i', '', $setTable);
     try {
         $q = $pdo->prepare("SELECT commi_source FROM `$setTable` WHERE ym=?");
         $q->execute([sprintf('%04d-%02d', $y, $m)]);
-        if ($q->fetchColumn() === 'kitchen') return 'kitchen';
+        $v = $q->fetchColumn();
+        if ($v === 'kitchen' || $v === 'rhea') return $v;
     } catch (Throwable $e) {}
-    return 'rhea';
+    return $default;
 }
 
 // Permanent "Purchases by Commi" line that is read live from another page (not typed):
@@ -301,7 +302,7 @@ function expCommiAutoTotal(PDO $pdo, string $cogsTable, int $y, int $m): float {
     $map = ['stella_cogs' => ['stella_cogs_monitoring', 'Stella'], 'dois_cogs' => ['dois_cogs_monitoring', 'Dois']];
     if (!isset($map[$cogsTable])) return 0.0;
     [$monTable, $store] = $map[$cogsTable];
-    $col = (stellaCommiSource($pdo, $y, $m, $monTable . '_set') === 'kitchen') ? 'sm_kitchen_copy' : 'rhea_copy';
+    $col = (stellaCommiSource($pdo, $y, $m, $monTable . '_set', $cogsTable === 'dois_cogs' ? 'kitchen' : 'rhea') === 'kitchen') ? 'sm_kitchen_copy' : 'rhea_copy';
     try {
         $from = sprintf('%04d-%02d-01', $y, $m);
         $q = $pdo->prepare("SELECT COALESCE(SUM(`$col`),0) FROM `$monTable` WHERE store_name=? AND entry_date BETWEEN ? AND ?");
@@ -343,7 +344,7 @@ function stellaCogsSyncEnd(PDO $pdo, int $y, int $m, string $cogsTable = 'stella
 }
 
 // ── Dois: same helpers, pointed at the Dois tables ──
-function doisCommiSource(PDO $pdo, int $y, int $m): string { return stellaCommiSource($pdo, $y, $m, 'dois_cogs_monitoring_set'); }
+function doisCommiSource(PDO $pdo, int $y, int $m): string { return stellaCommiSource($pdo, $y, $m, 'dois_cogs_monitoring_set', 'kitchen'); }   // Dois: the Excel counts the DOIS KITCHEN COPY (column B) unless switched
 function doisMeiGrandTotal(PDO $pdo, int $y, int $m): ?float { return stellaMeiGrandTotal($pdo, $y, $m, 'dois_month_end_inv', 'Dois'); }
 function doisCogsSyncEnd(PDO $pdo, int $y, int $m): void { stellaCogsSyncEnd($pdo, $y, $m, 'dois_cogs', 'dois_month_end_inv', 'Dois'); }
 

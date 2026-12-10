@@ -1,13 +1,14 @@
 <?php
 // ============================================================
 //  dois_cogs_monitoring.php — Dois Daily COGS Monitoring
-//  Layout and formulas follow the "DOIS COGS 2026 MONITORING" Excel:
-//    C  NON COGS billing = B − D
-//    P  TOTAL COGS       = B + F + G + H + I + J      (gas not included)
-//    Q  COGS %           = P / W
-//    R  MARKETING AT COST= U × 45%
-//    X  AUTO WARNED      = Q < 45.5% → "COGS PASSED" else "COGS OVER COST"
-//    AB MP COST %        = AA / W
+//  Layout and formulas follow the "COGS 2026 MONITORING — DOIS" Excel:
+//    D  = B − C                      (Kitchen copy − Rhea copy)
+//    N  TOTAL COGS = B + E + F + G + H   (B = DOIS KITCHEN COPY; the month's source can be switched to C = RHEA COPY)
+//    O  COGS %     = N / S           (S = GROSS LESS: MKTG. PULLOUT + VAT EXEMPT)
+//    P  MKTG. PULLOUT AT COST = Q × 45%
+//    T  AUTO WARNED = O > 45.5% → "COGS OVER COST" else "COGS PASSED"
+//    X  MP %       = W / S
+//    Summary under the table: total COGS less mktg pull-out, purchases table, target sales.
 // ============================================================
 require_once '../config.php';
 require_once '../auth.php';
@@ -70,16 +71,23 @@ try {
 // Which "BILLING TO COMMI (COGS)" column is counted in TOTAL COGS (per month). Default: RHEA COPY.
 $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_cogs_monitoring_set` (
     `ym`           char(7) NOT NULL,
-    `commi_source` varchar(10) NOT NULL DEFAULT 'rhea',
+    `commi_source` varchar(10) NOT NULL DEFAULT 'kitchen',
+    `target_sales` decimal(14,2) NOT NULL DEFAULT 2250000.00,
     PRIMARY KEY (`ym`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
+// older installs created the settings table without the target-sales column
+try {
+    $hc = $pdo->query("SHOW COLUMNS FROM `dois_cogs_monitoring_set` LIKE 'target_sales'")->fetch();
+    if (!$hc) $pdo->exec("ALTER TABLE `dois_cogs_monitoring_set` ADD COLUMN `target_sales` decimal(14,2) NOT NULL DEFAULT 2250000.00");
+} catch (Throwable $e) {}
 
 const COGS_LIMIT = 45.5;   // % — "COGS PASSED" below this, "COGS OVER COST" otherwise (same as the Excel)
 
 // DB column ⇄ field order used by the table (index = position in the row)
-$FIELDS = ['sm_kitchen_copy','rhea_copy','rhea_copy_parcel','gulay_store_copy','gulay','mikmik','direct_purchases','other_expenses',
+$FIELDS = ['sm_kitchen_copy','rhea_copy','gulay_store_copy','gulay','direct_purchases','other_expenses',
            'transpo_df_expenses','staff_meal_expenses','office_supplies','dining_supplies','refund_misc',
-           'daily_sales','extra_fees','mkt_pullout','gross_sales','total_sales_per_day','gas_kg','gas_amount','total_mp'];
+           'mkt_pullout','gross_sales','total_sales_per_day','gas_kg','gas_amount','total_mp'];
 
 // ── AJAX: Save row ───────────────────────────────────────
 // The DOIS KITCHEN COPY column feeds the permanent "DOIS" line of COGS → Purchases by Commi,
@@ -91,6 +99,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['ajax_action'] ?? '
         require_once $f;
         try { expSyncCogsPurchases($pdo, 'dois_cogs', 'dois_expenses', 'Dois', null, false); } catch (Throwable $e) {}
     });
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === 'save_target') {
+    header('Content-Type: application/json');
+    $ym  = trim($_POST['ym'] ?? '');
+    $tg  = round((float)str_replace(',', '', (string)($_POST['target'] ?? 0)), 2);
+    if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $ym)) { echo json_encode(['ok'=>false,'msg'=>'Bad month.']); exit; }
+    try {
+        $src = 'kitchen';
+        $q = $pdo->prepare("SELECT commi_source FROM dois_cogs_monitoring_set WHERE ym=?"); $q->execute([$ym]);
+        $cur = $q->fetchColumn(); if ($cur === 'rhea') $src = 'rhea';
+        $pdo->prepare("INSERT INTO dois_cogs_monitoring_set (ym,commi_source,target_sales) VALUES (?,?,?) ON DUPLICATE KEY UPDATE target_sales=VALUES(target_sales)")->execute([$ym, $src, $tg]);
+        echo json_encode(['ok'=>true]);
+    } catch (Throwable $e) { echo json_encode(['ok'=>false,'msg'=>$e->getMessage()]); }
+    exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === 'save_commi_source') {
@@ -208,9 +231,12 @@ $fMonth = max(1, min(12, $fMonth));
 $mStart = sprintf('%04d-%02d-01', $fYear, $fMonth);
 $mEnd   = date('Y-m-t', strtotime($mStart));
 
-// which BILLING TO COMMI (COGS) column counts as COGS this month: 'rhea' (default) or 'kitchen'
-$commiSrc = 'rhea';
-try { $q = $pdo->prepare("SELECT commi_source FROM dois_cogs_monitoring_set WHERE ym=?"); $q->execute([sprintf('%04d-%02d', $fYear, $fMonth)]); if ($q->fetchColumn() === 'kitchen') $commiSrc = 'kitchen'; } catch (Throwable $e) {}
+// which BILLING TO COMMI (COGS) column counts as COGS this month: 'kitchen' (default — B of the Excel) or 'rhea' (C)
+$commiSrc = 'kitchen'; $targetSales = 2250000.0;
+try {
+    $q = $pdo->prepare("SELECT commi_source, target_sales FROM dois_cogs_monitoring_set WHERE ym=?"); $q->execute([sprintf('%04d-%02d', $fYear, $fMonth)]);
+    if ($sr = $q->fetch(PDO::FETCH_ASSOC)) { if ($sr['commi_source'] === 'rhea') $commiSrc = 'rhea'; $targetSales = (float)$sr['target_sales']; }
+} catch (Throwable $e) {}
 
 [$bClause, $bParams] = branchFilter('store_name');
 $stmt = $pdo->prepare("SELECT * FROM dois_cogs_monitoring WHERE entry_date BETWEEN ? AND ? AND $bClause ORDER BY entry_date,sort_order,id");
@@ -220,17 +246,17 @@ $rows = $stmt->fetchAll();
 // the Excel formulas
 function calcRow(array $r): array {
     global $commiSrc;
-    $b = (float)$r['sm_kitchen_copy']; $d = (float)$r['rhea_copy'];
-    $base = ($commiSrc === 'kitchen') ? $b : $d;      // the BILLING TO COMMI (COGS) column chosen for this month (default RHEA COPY)
-    $p = $base + (float)$r['gulay_store_copy'] + (float)$r['gulay'] + (float)$r['mikmik'] + (float)$r['direct_purchases'] + (float)$r['other_expenses'];
-    $w = (float)$r['total_sales_per_day'];
+    $b = (float)$r['sm_kitchen_copy']; $c = (float)$r['rhea_copy'];
+    $base = ($commiSrc === 'rhea') ? $c : $b;          // N = B + SUM(E:H)  (B = DOIS KITCHEN COPY, unless the month is switched to RHEA COPY)
+    $n = $base + (float)$r['gulay_store_copy'] + (float)$r['gulay'] + (float)$r['direct_purchases'] + (float)$r['other_expenses'];
+    $sv = (float)$r['total_sales_per_day'];             // S = GROSS LESS: MKTG. PULLOUT + VAT EXEMPT
     return [
-        'nonCogs' => $b - $d,
-        'cogs'    => $p,
-        'pct'     => $w > 0 ? $p / $w * 100 : null,
-        'mktCost' => (float)$r['mkt_pullout'] * 0.45,
-        'status'  => $w > 0 ? (($p / $w * 100) < COGS_LIMIT ? 'COGS PASSED' : 'COGS OVER COST') : '',
-        'mpPct'   => $w > 0 ? (float)$r['total_mp'] / $w * 100 : null,
+        'diff'    => $b - $c,                                           // D = B − C
+        'cogs'    => $n,                                                // N
+        'pct'     => $sv > 0 ? $n / $sv * 100 : null,                   // O = N / S
+        'mktCost' => (float)$r['mkt_pullout'] * 0.45,                   // P = Q × 45%
+        'status'  => $sv > 0 ? (($n / $sv * 100) > COGS_LIMIT ? 'COGS OVER COST' : 'COGS PASSED') : '',   // T
+        'mpPct'   => $sv > 0 ? (float)$r['total_mp'] / $sv * 100 : null, // X = W / S
     ];
 }
 $nf = fn($v) => number_format((float)$v, 2);
@@ -243,33 +269,34 @@ if (isset($_GET['export_csv'])) {
     $x->title('DOIS COGS MONITORING');
     $x->subtitle(strtoupper($months[$fMonth-1]) . ' ' . $fYear);
     $x->blank();
-    $x->header(['DATE','DOIS KITCHEN COPY (COGS)','BILLING TO COMMI (NON COGS)','RHEA COPY (COGS)','GULAY BILLING','GULAY STORE COPY (COMMI BILL)',
-        'GULAY (STORE EXPENSES)','MIK MIK','DIRECT PURCHASES (ASSTD)','OTHERS EXPENSES (COGS)','TRANSPO (NON COGS)','STAFF MEAL (NON COGS)',
-        'OFFICE SUPPLIES','DINING SUPPLIES','MISCELLANEOUS (NON COGS)','TOTAL COGS','%','MARKETING PULL-OUT AT COST','TOTAL SALES PER DAY',
-        'EXTRA FEES / VOUCHER SOLD','MARKETING PULL-OUT','GROSS SALES','TOTAL SALES FROM POS','AUTO WARNED','GAS KG','GAS AMOUNT','MANPOWER','MP COST AVERAGE (%)']);
-    $T = array_fill_keys(['b','nc','d','e','f','g','h','i','j','k','l','m','n','o','p','r','s','t','u','v','w','y','z','aa'], 0.0);
+    $x->header(['DATE','DOIS KITCHEN COPY (COGS)','RHEA COPY (BILLING FROM COMMI)','DIFFERENCE (B − C)','GULAY STORE COPY (COMMI BILL)','GULAY (STORE EXPENSES)',
+        'DIRECT PURCHASES (ASSTD)','COGS OTHERS EXPENSES (TUBE ICE, DRINKS, ETC.)','TRANSPO/DF EXPENSES (NON COGS)','STAFF MEAL EXPENSES (NON COGS)',
+        'OFFICE SUPPLIES (NON COGS)','DINING SUPPLIES (NON COGS)','MISCELLANEOUS (NON COGS)','TOTAL COGS (NOT INCLUDED GAS & MP)','%',
+        'MKTG. PULLOUT AT COST','MKTG. PULLOUT','GROSS SALES','GROSS LESS: MKTG. PULLOUT + VAT EXEMPT','AUTO WARNED','GAS KG','GAS AMOUNT','MANPOWER COST','MP %']);
+    $T = array_fill_keys(['b','c','d','e','f','g','h','i','j','k','l','m','n','p','q','r','s','u','v','w'], 0.0);
     foreach ($rows as $r) {
         $c = calcRow($r);
-        $T['b']+=$r['sm_kitchen_copy']; $T['nc']+=$c['nonCogs']; $T['d']+=$r['rhea_copy']; $T['e']+=$r['rhea_copy_parcel']; $T['f']+=$r['gulay_store_copy'];
-        $T['g']+=$r['gulay']; $T['h']+=$r['mikmik']; $T['i']+=$r['direct_purchases']; $T['j']+=$r['other_expenses']; $T['k']+=$r['transpo_df_expenses'];
-        $T['l']+=$r['staff_meal_expenses']; $T['m']+=$r['office_supplies']; $T['n']+=$r['dining_supplies']; $T['o']+=$r['refund_misc']; $T['p']+=$c['cogs'];
-        $T['r']+=$c['mktCost']; $T['s']+=$r['daily_sales']; $T['t']+=$r['extra_fees']; $T['u']+=$r['mkt_pullout']; $T['v']+=$r['gross_sales'];
-        $T['w']+=$r['total_sales_per_day']; $T['y']+=$r['gas_kg']; $T['z']+=$r['gas_amount']; $T['aa']+=$r['total_mp'];
-        $x->row([date('d-M-y', strtotime($r['entry_date'])), $r['sm_kitchen_copy'], round($c['nonCogs'],2), $r['rhea_copy'], $r['rhea_copy_parcel'], $r['gulay_store_copy'],
-            $r['gulay'], $r['mikmik'], $r['direct_purchases'], $r['other_expenses'], $r['transpo_df_expenses'], $r['staff_meal_expenses'],
-            $r['office_supplies'], $r['dining_supplies'], $r['refund_misc'], round($c['cogs'],2), $c['pct'] === null ? '' : round($c['pct'],2) . '%',
-            round($c['mktCost'],2), $r['daily_sales'], $r['extra_fees'], $r['mkt_pullout'], $r['gross_sales'], $r['total_sales_per_day'], $c['status'],
-            $r['gas_kg'], $r['gas_amount'], $r['total_mp'], $c['mpPct'] === null ? '' : round($c['mpPct'],2) . '%']);
+        $T['b']+=$r['sm_kitchen_copy']; $T['c']+=$r['rhea_copy']; $T['d']+=$c['diff']; $T['e']+=$r['gulay_store_copy']; $T['f']+=$r['gulay'];
+        $T['g']+=$r['direct_purchases']; $T['h']+=$r['other_expenses']; $T['i']+=$r['transpo_df_expenses']; $T['j']+=$r['staff_meal_expenses'];
+        $T['k']+=$r['office_supplies']; $T['l']+=$r['dining_supplies']; $T['m']+=$r['refund_misc']; $T['n']+=$c['cogs']; $T['p']+=$c['mktCost'];
+        $T['q']+=$r['mkt_pullout']; $T['r']+=$r['gross_sales']; $T['s']+=$r['total_sales_per_day']; $T['u']+=$r['gas_kg']; $T['v']+=$r['gas_amount']; $T['w']+=$r['total_mp'];
+        $x->row([date('d-M-y', strtotime($r['entry_date'])), $r['sm_kitchen_copy'], $r['rhea_copy'], round($c['diff'],2), $r['gulay_store_copy'], $r['gulay'],
+            $r['direct_purchases'], $r['other_expenses'], $r['transpo_df_expenses'], $r['staff_meal_expenses'], $r['office_supplies'], $r['dining_supplies'],
+            $r['refund_misc'], round($c['cogs'],2), $c['pct'] === null ? '' : round($c['pct'],2) . '%', round($c['mktCost'],2), $r['mkt_pullout'], $r['gross_sales'],
+            $r['total_sales_per_day'], $c['status'], $r['gas_kg'], $r['gas_amount'], $r['total_mp'], $c['mpPct'] === null ? '' : round($c['mpPct'],2) . '%']);
     }
-    $tp = $T['w'] > 0 ? $T['p'] / $T['w'] * 100 : null;
-    $x->totalRow(['TOTAL', round($T['b'],2), round($T['nc'],2), round($T['d'],2), round($T['e'],2), round($T['f'],2), round($T['g'],2), round($T['h'],2), round($T['i'],2),
-        round($T['j'],2), round($T['k'],2), round($T['l'],2), round($T['m'],2), round($T['n'],2), round($T['o'],2), round($T['p'],2), $tp === null ? '' : round($tp,2) . '%',
-        round($T['r'],2), round($T['s'],2), round($T['t'],2), round($T['u'],2), round($T['v'],2), round($T['w'],2),
-        $tp === null ? '' : ($tp < COGS_LIMIT ? 'COGS PASSED' : 'COGS OVER COST'), round($T['y'],2), round($T['z'],2), round($T['aa'],2),
-        $T['w'] > 0 ? round($T['aa'] / $T['w'] * 100, 2) . '%' : '']);
+    $tp = $T['s'] > 0 ? $T['n'] / $T['s'] * 100 : null;
+    $x->totalRow(['TOTAL', round($T['b'],2), round($T['c'],2), round($T['d'],2), round($T['e'],2), round($T['f'],2), round($T['g'],2), round($T['h'],2), round($T['i'],2),
+        round($T['j'],2), round($T['k'],2), round($T['l'],2), round($T['m'],2), round($T['n'],2), $tp === null ? '' : round($tp,2) . '%', round($T['p'],2),
+        round($T['q'],2), round($T['r'],2), round($T['s'],2), $tp === null ? '' : ($tp > COGS_LIMIT ? 'COGS OVER COST' : 'COGS PASSED'),
+        round($T['u'],2), round($T['v'],2), round($T['w'],2), $T['s'] > 0 ? round($T['w'] / $T['s'] * 100, 2) . '%' : '']);
+    $x->blank();
+    $x->row(['TOTAL COGS', round($T['n'],2)]);
+    $x->row(['TOTAL MKTG PULL-OUT AT COST', round($T['p'],2)]);
+    $x->row(['TOTAL COGS LESS MKTG. PULL-OUT', round($T['n'] - $T['p'],2), $T['s'] > 0 ? round(($T['n'] - $T['p']) / $T['s'] * 100, 2) . '%' : '']);
     $x->blank();
     $x->footer('NOTE: COST OF GOODS SHOULD NOT EXCEED ' . COGS_LIMIT . '% — Generated by SalesHub ' . date('Y-m-d H:i:s'));
-    $x->columnWidths(array_merge([11], array_fill(0, 27, 14)));
+    $x->columnWidths(array_merge([11], array_fill(0, 24, 14)));
     $x->output('Dois_COGS_Monitoring_' . $fYear . '_' . sprintf('%02d', $fMonth) . '.xlsx');
     exit;
 }
@@ -292,33 +319,29 @@ function rowHtml(array $r): string {
     $n = fn($v) => number_format((float)$v, 2);
     $h  = '<tr data-id="' . (int)$r['id'] . '">';
     $h .= '<td class="sticky-date"><input class="ci dt" data-f="entry_date" type="date" value="' . htmlspecialchars($r['entry_date']) . '"></td>';
-    $h .= cmi('sm_kitchen_copy', $r['sm_kitchen_copy'], 'cg');
-    $h .= cmc('nonCogs', $n($c['nonCogs']), 'nc');
-    $h .= cmi('rhea_copy', $r['rhea_copy'], 'cg');
-    $h .= cmi('rhea_copy_parcel', $r['rhea_copy_parcel']);
-    $h .= cmi('gulay_store_copy', $r['gulay_store_copy'], 'cg');
-    $h .= cmi('gulay', $r['gulay'], 'cg');
-    $h .= cmi('mikmik', $r['mikmik'], 'cg');
-    $h .= cmi('direct_purchases', $r['direct_purchases'], 'cg');
-    $h .= cmi('other_expenses', $r['other_expenses'], 'cg');
-    $h .= cmi('transpo_df_expenses', $r['transpo_df_expenses'], 'nn');
-    $h .= cmi('staff_meal_expenses', $r['staff_meal_expenses'], 'nn');
-    $h .= cmi('office_supplies', $r['office_supplies'], 'nn');
-    $h .= cmi('dining_supplies', $r['dining_supplies'], 'nn');
-    $h .= cmi('refund_misc', $r['refund_misc'], 'nn');
-    $h .= cmc('cogs', $n($c['cogs']), 'tot');
-    $h .= cmc('pct', $c['pct'] === null ? '' : number_format($c['pct'], 2) . '%', 'tot');
-    $h .= cmc('mktCost', $n($c['mktCost']));
-    $h .= cmi('daily_sales', $r['daily_sales']);
-    $h .= cmi('extra_fees', $r['extra_fees']);
-    $h .= cmi('mkt_pullout', $r['mkt_pullout']);
-    $h .= cmi('gross_sales', $r['gross_sales']);
-    $h .= cmi('total_sales_per_day', $r['total_sales_per_day'], 'pos');
-    $h .= '<td class="calc" data-c="status">' . ($c['status'] === '' ? '' : '<span class="badge ' . ($c['status'] === 'COGS PASSED' ? 'badge-ok' : 'badge-bad') . '">' . $c['status'] . '</span>') . '</td>';
-    $h .= cmi('gas_kg', $r['gas_kg']);
-    $h .= cmi('gas_amount', $r['gas_amount']);
-    $h .= cmi('total_mp', $r['total_mp']);
-    $h .= cmc('mpPct', $c['mpPct'] === null ? '' : number_format($c['mpPct'], 2) . '%');
+    $h .= cmi('sm_kitchen_copy', $r['sm_kitchen_copy'], 'cg');                  // B
+    $h .= cmi('rhea_copy', $r['rhea_copy'], 'cg');                              // C
+    $h .= cmc('diff', $n($c['diff']), 'nc');                                    // D = B − C
+    $h .= cmi('gulay_store_copy', $r['gulay_store_copy'], 'cg');                // E
+    $h .= cmi('gulay', $r['gulay'], 'cg');                                      // F
+    $h .= cmi('direct_purchases', $r['direct_purchases'], 'cg');                // G
+    $h .= cmi('other_expenses', $r['other_expenses'], 'cg');                    // H
+    $h .= cmi('transpo_df_expenses', $r['transpo_df_expenses'], 'nn');          // I
+    $h .= cmi('staff_meal_expenses', $r['staff_meal_expenses'], 'nn');          // J
+    $h .= cmi('office_supplies', $r['office_supplies'], 'nn');                  // K
+    $h .= cmi('dining_supplies', $r['dining_supplies'], 'nn');                  // L
+    $h .= cmi('refund_misc', $r['refund_misc'], 'nn');                          // M
+    $h .= cmc('cogs', $n($c['cogs']), 'tot');                                   // N
+    $h .= cmc('pct', $c['pct'] === null ? '' : number_format($c['pct'], 2) . '%', 'tot');   // O
+    $h .= cmc('mktCost', $n($c['mktCost']));                                    // P
+    $h .= cmi('mkt_pullout', $r['mkt_pullout']);                                // Q
+    $h .= cmi('gross_sales', $r['gross_sales']);                                // R
+    $h .= cmi('total_sales_per_day', $r['total_sales_per_day'], 'pos');         // S
+    $h .= '<td class="calc" data-c="status">' . ($c['status'] === '' ? '' : '<span class="badge ' . ($c['status'] === 'COGS PASSED' ? 'badge-ok' : 'badge-bad') . '">' . $c['status'] . '</span>') . '</td>';   // T
+    $h .= cmi('gas_kg', $r['gas_kg']);                                          // U
+    $h .= cmi('gas_amount', $r['gas_amount']);                                  // V
+    $h .= cmi('total_mp', $r['total_mp']);                                      // W
+    $h .= cmc('mpPct', $c['mpPct'] === null ? '' : number_format($c['mpPct'], 2) . '%');    // X
     $h .= '<td class="act-td"><button class="btn-dl" onclick="deleteRow(this)" title="Delete">✕</button><div class="row-st"></div></td>';
     return $h . '</tr>';
 }
@@ -409,11 +432,11 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
   <div class="legend">
     <span><i class="lg cg"></i> COGS (counted in TOTAL COGS)</span>
     <span><i class="lg nn"></i> NON COGS</span>
-    <span>TOTAL COGS = <b id="srcName"><?= $commiSrc === 'kitchen' ? 'Dois kitchen copy' : 'Rhea copy' ?></b> + Gulay + Seafood + Others (gas not included) · COGS % = TOTAL COGS ÷ TOTAL SALES FROM POS · must stay under <?= COGS_LIMIT ?>%</span>
+    <span>TOTAL COGS = <b id="srcName"><?= $commiSrc === 'rhea' ? 'Rhea copy' : 'Dois kitchen copy' ?></b> + Gulay store copy + Gulay + Direct purchases + Others (gas &amp; MP not included) · COGS % = TOTAL COGS ÷ GROSS LESS MKTG. PULLOUT + VAT EXEMPT · must stay under <?= COGS_LIMIT ?>%</span>
   </div>
   <div class="srcbar">
-    <b>BILLING TO COMMI (COGS) counted as COGS:</b>
-    <span class="srcpill" id="srcPill"><?= $commiSrc === 'kitchen' ? 'DOIS KITCHEN COPY' : 'RHEA COPY' ?></span>
+    <b>COMMI BILL counted as COGS:</b>
+    <span class="srcpill" id="srcPill"><?= $commiSrc === 'rhea' ? 'RHEA COPY' : 'DOIS KITCHEN COPY' ?></span>
     <span class="srcnote">for <?= $months[$fMonth-1] ?> <?= $fYear ?> · change it in <a href="dois_cogs.php?month=<?= $fMonth ?>&year=<?= $fYear ?>">COGS → Purchases by Commi</a></span>
   </div>
   <div class="tblwrap">
@@ -421,42 +444,38 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
     <thead>
       <tr>
         <th rowspan="2" class="sticky-date">DATE</th>
-        <th colspan="4" class="g-commi">COMMI BILL (POS)</th>
+        <th colspan="3" class="g-commi">COMMI BILL (POS)</th>
         <th colspan="2" class="g-cogs">GULAY EXPENSES</th>
-        <th colspan="2" class="g-cogs">SEAFOOD</th>
-        <th rowspan="2" class="g-cogs">OTHERS EXPENSES (COGS)<br><span class="sub">TUBE ICE, DRINKS, ETC.</span></th>
-        <th rowspan="2" class="g-non">TRANSPO OF EXPENSES<br><span class="sub">FARE AND DELIVERY FEE (NON COGS)</span></th>
+        <th rowspan="2" class="g-cogs">SEAFOODS<br><span class="sub">DIRECT PURCHASES (ASSTD)</span></th>
+        <th rowspan="2" class="g-cogs">COGS OTHERS EXPENSES<br><span class="sub">TUBE ICE, DRINKS, ETC.</span></th>
+        <th rowspan="2" class="g-non">TRANSPO/DF EXPENSES<br><span class="sub">(NON COGS)</span></th>
         <th rowspan="2" class="g-non">STAFF MEAL EXPENSES<br><span class="sub">(NON COGS)</span></th>
-        <th colspan="2" class="g-non">FRONTLINE EXPENSES (NON COGS)</th>
+        <th colspan="2" class="g-non">FRONTLINE EXPENSES</th>
         <th rowspan="2" class="g-non">MISCELLANEOUS<br><span class="sub">(NON COGS)</span></th>
-        <th colspan="2" class="g-tot">TOTAL</th>
-        <th rowspan="2">MARKETING PULL-OUT AT COST</th>
-        <th rowspan="2">TOTAL SALES PER DAY</th>
-        <th rowspan="2">EXTRA FEES / VOUCHER SOLD</th>
-        <th rowspan="2">MARKETING PULL-OUT</th>
-        <th rowspan="2">GROSS SALES<br><span class="sub">(POS READING LESS MARKETING PULL-OUT)</span></th>
-        <th rowspan="2">TOTAL SALES FROM POS</th>
+        <th colspan="2" class="g-tot">TOTAL (COGS)</th>
+        <th rowspan="2">MKTG. PULLOUT AT COST</th>
+        <th rowspan="2">MKTG. PULLOUT</th>
+        <th rowspan="2">GROSS SALES</th>
+        <th rowspan="2">GROSS LESS: MKTG. PULLOUT<br>+ VAT EXEMPT</th>
         <th rowspan="2" class="g-tot">AUTO WARNED<br><span class="sub">(IF COGS EXCEED)</span></th>
         <th colspan="2">GAS CONSUMPTIONS</th>
-        <th rowspan="2">MANPOWER</th>
-        <th rowspan="2">MP COST AVERAGE (%)</th>
+        <th colspan="2">MANPOWER COST</th>
         <th rowspan="2"></th>
       </tr>
       <tr>
-        <th class="g-commi" data-srcth="kitchen">DOIS KITCHEN COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
-        <th class="g-commi">BILLING TO COMMI<br><span class="sub">(NON COGS)</span></th>
-        <th class="g-commi" data-srcth="rhea">RHEA COPY<br><span class="sub">BILLING TO COMMI (COGS)</span></th>
-        <th class="g-commi">GULAY BILLING</th>
+        <th class="g-commi" data-srcth="kitchen">DOIS KITCHEN COPY<br><span class="sub">COGS</span></th>
+        <th class="g-commi" data-srcth="rhea">RHEA COPY<br><span class="sub">BILLING FROM COMMI</span></th>
+        <th class="g-commi">DIFFERENCE<br><span class="sub">(B − C)</span></th>
         <th class="g-cogs">GULAY STORE COPY<br><span class="sub">(COMMI BILL)</span></th>
         <th class="g-cogs">GULAY<br><span class="sub">(STORE EXPENSES)</span></th>
-        <th class="g-cogs">MIK MIK</th>
-        <th class="g-cogs">DIRECT PURCHASES<br><span class="sub">(ASSTD)</span></th>
-        <th class="g-non">OFFICE SUPPLIES</th>
-        <th class="g-non">DINING SUPPLIES<br><span class="sub">(TISSUE, CLEANING MATERIALS)</span></th>
-        <th class="g-tot">TOTAL COGS<br><span class="sub">(NOT INCLUDED GAS)</span></th>
+        <th class="g-non">OFFICE SUPPLIES<br><span class="sub">(NON COGS)</span></th>
+        <th class="g-non">DINING SUPPLIES<br><span class="sub">(TISSUE, CLEANING MATERIALS) (NON COGS)</span></th>
+        <th class="g-tot">TOTAL COGS<br><span class="sub">(NOT INCLUDED GAS &amp; MP)</span></th>
         <th class="g-tot">%</th>
         <th>KG</th>
         <th>AMOUNT</th>
+        <th>MANPOWER</th>
+        <th>MP %</th>
       </tr>
     </thead>
     <tbody id="cogsTbody"><?php foreach ($rows as $r) echo rowHtml($r); ?></tbody>
@@ -464,9 +483,9 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
       <tr id="totRow">
         <td class="sticky-date">TOTAL</td>
         <?php
-        $totCols = ['sm_kitchen_copy','nonCogs','rhea_copy','rhea_copy_parcel','gulay_store_copy','gulay','mikmik','direct_purchases','other_expenses',
+        $totCols = ['sm_kitchen_copy','rhea_copy','diff','gulay_store_copy','gulay','direct_purchases','other_expenses',
                     'transpo_df_expenses','staff_meal_expenses','office_supplies','dining_supplies','refund_misc','cogs','pct','mktCost',
-                    'daily_sales','extra_fees','mkt_pullout','gross_sales','total_sales_per_day','status','gas_kg','gas_amount','total_mp','mpPct'];
+                    'mkt_pullout','gross_sales','total_sales_per_day','status','gas_kg','gas_amount','total_mp','mpPct'];
         foreach ($totCols as $tc) echo '<td data-t="' . $tc . '"></td>';
         ?>
         <td></td>
@@ -479,6 +498,34 @@ $blank = array_fill_keys(array_merge($FIELDS, ['entry_date','id']), 0); $blank['
     <button class="btn-add alt" onclick="addMonthDays()">+ Add all days of <?=$months[$fMonth-1]?></button>
   </div>
   <div class="note">NOTE: COST OF GOODS SHOULD NOT EXCEED <?= COGS_LIMIT ?>% · changes save automatically</div>
+
+  <div class="dsm">
+    <div class="dsm-box">
+      <div class="dsm-h">TOTAL COGS LESS MKTG. PULL-OUT</div>
+      <table class="dsm-t">
+        <tr><td>TOTAL COGS</td><td class="r" id="smCogs">0.00</td><td></td></tr>
+        <tr><td>TOTAL MKTG PULL-OUT AT COST</td><td class="r" id="smMkt">0.00</td><td></td></tr>
+        <tr class="dsm-b"><td>TOTAL COGS less mktg. pull-out</td><td class="r" id="smLess">0.00</td><td class="r" id="smLessPct"></td></tr>
+      </table>
+    </div>
+    <div class="dsm-box">
+      <div class="dsm-h">PURCHASES</div>
+      <table class="dsm-t">
+        <tr class="dsm-th"><td>COMMI</td><td>DIRECT PURCHASES</td><td>TOTAL PURCHASES</td><td>TOTAL SALES</td><td>COGS %</td></tr>
+        <tr class="dsm-b"><td class="r" id="pCommi">0.00</td><td class="r" id="pDirect">0.00</td><td class="r" id="pTotal">0.00</td><td class="r" id="pSales">0.00</td><td class="r" id="pPct"></td></tr>
+      </table>
+    </div>
+    <div class="dsm-box">
+      <div class="dsm-h">TARGET SALES &amp; EXPENSES TO REACH 45%</div>
+      <table class="dsm-t">
+        <tr><td>TARGET SALES</td><td class="r"><input class="ci num dsm-in" id="tgSales" type="text" inputmode="decimal" autocomplete="off" value="<?= number_format($targetSales, 2) ?>"></td></tr>
+        <tr><td>TOTAL EXPENSES TO REACH THE 45%</td><td class="r" id="tgExp">0.00</td></tr>
+        <tr><td>REMAINING EXPENSES (PRA ND MGLAPAW COGS)</td><td class="r" id="tgRemExp">0.00</td></tr>
+        <tr><td>REMAINING SALES TO REACH THE TARGET <span class="sub">(− = still short)</span></td><td class="r" id="tgRemSales">0.00</td></tr>
+        <tr><td>PER DAY FOR THE <b id="tgDays">0</b> DAY(S) LEFT IN THE MONTH</td><td class="r" id="tgPerDay"></td></tr>
+      </table>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -523,49 +570,73 @@ function commaLive(el) {
 }
 
 // the Excel formulas, per row
-let COMMI_SRC = <?= json_encode($commiSrc) ?>;      // 'rhea' (default) | 'kitchen' — which BILLING TO COMMI (COGS) column counts as COGS
+let COMMI_SRC = <?= json_encode($commiSrc) ?>;      // 'kitchen' (default, Excel column B) | 'rhea' (column C) — which Commi bill counts as COGS
+const TARGET_PCT = 45;
 function calc(tr) {
-  const b = val(tr,'sm_kitchen_copy'), d = val(tr,'rhea_copy');
-  const base = COMMI_SRC === 'kitchen' ? b : d;
-  const p = base + val(tr,'gulay_store_copy') + val(tr,'gulay') + val(tr,'mikmik') + val(tr,'direct_purchases') + val(tr,'other_expenses');
-  const w = val(tr,'total_sales_per_day');
-  const set = (k, t, html) => { const c = tr.querySelector('[data-c="' + k + '"]'); if (c) { if (html) c.innerHTML = t; else c.textContent = t; } };
-  set('nonCogs', fmt(b - d));
-  set('cogs', fmt(p));
-  set('pct', w > 0 ? pctS(p / w * 100) : '');
-  set('mktCost', fmt(val(tr,'mkt_pullout') * 0.45));
-  const ok = w > 0 && (p / w * 100) < LIMIT;
-  set('status', w > 0 ? '<span class="badge ' + (ok ? 'badge-ok' : 'badge-bad') + '">' + (ok ? 'COGS PASSED' : 'COGS OVER COST') + '</span>' : '', true);
-  set('mpPct', w > 0 ? pctS(val(tr,'total_mp') / w * 100) : '');
+  const b = val(tr,'sm_kitchen_copy'), c = val(tr,'rhea_copy');
+  const base = COMMI_SRC === 'rhea' ? c : b;
+  const n = base + val(tr,'gulay_store_copy') + val(tr,'gulay') + val(tr,'direct_purchases') + val(tr,'other_expenses');   // N = B + SUM(E:H)
+  const sv = val(tr,'total_sales_per_day');                                                                                   // S
+  const set = (k, t, html) => { const e = tr.querySelector('[data-c="' + k + '"]'); if (e) { if (html) e.innerHTML = t; else e.textContent = t; } };
+  set('diff', fmt(b - c));                                              // D = B − C
+  set('cogs', fmt(n));                                                  // N
+  set('pct', sv > 0 ? pctS(n / sv * 100) : '');                         // O = N / S
+  set('mktCost', fmt(val(tr,'mkt_pullout') * 0.45));                    // P = Q × 45%
+  const bad = sv > 0 && (n / sv * 100) > LIMIT;                         // T
+  set('status', sv > 0 ? '<span class="badge ' + (bad ? 'badge-bad' : 'badge-ok') + '">' + (bad ? 'COGS OVER COST' : 'COGS PASSED') + '</span>' : '', true);
+  set('mpPct', sv > 0 ? pctS(val(tr,'total_mp') / sv * 100) : '');     // X = W / S
 }
-
-
-// ── choose which BILLING TO COMMI (COGS) column counts as COGS (saved per month) ──
+// ── which Commi bill column counts as COGS (saved per month) ──
 function paintCommiSource() {
   document.querySelectorAll('th[data-srcth]').forEach(th => { const on = th.dataset.srcth === COMMI_SRC; th.classList.toggle('src-used', on); th.classList.toggle('src-off', !on); });
-  const n = document.getElementById('srcName'); if (n) n.textContent = COMMI_SRC === 'kitchen' ? 'Dois kitchen copy' : 'Rhea copy';
+  const n = document.getElementById('srcName'); if (n) n.textContent = COMMI_SRC === 'rhea' ? 'Rhea copy' : 'Dois kitchen copy';
 }
 document.addEventListener('DOMContentLoaded', paintCommiSource);
 
 function totals() {
   const T = {}; const add = (k, v) => T[k] = (T[k] || 0) + v;
+  let lastDay = 0;
   document.querySelectorAll('#cogsTbody tr').forEach(tr => {
     FIELDS.forEach(f => add(f, val(tr, f)));
     const num = k => numOf(tr.querySelector('[data-c="' + k + '"]')?.textContent);
-    add('nonCogs', num('nonCogs')); add('cogs', num('cogs')); add('mktCost', num('mktCost'));
+    add('diff', num('diff')); add('cogs', num('cogs')); add('mktCost', num('mktCost'));
+    const dv = tr.querySelector('[data-f="entry_date"]')?.value; if (dv && dv.slice(0, 7) === YM) lastDay = Math.max(lastDay, parseInt(dv.slice(8), 10));
   });
+  const S = T.total_sales_per_day || 0;
   document.querySelectorAll('#totRow [data-t]').forEach(td => {
     const k = td.dataset.t;
-    if (k === 'pct')    td.textContent = T.total_sales_per_day > 0 ? pctS(T.cogs / T.total_sales_per_day * 100) : '';
-    else if (k === 'mpPct') td.textContent = T.total_sales_per_day > 0 ? pctS(T.total_mp / T.total_sales_per_day * 100) : '';
+    if (k === 'pct')    td.textContent = S > 0 ? pctS(T.cogs / S * 100) : '';          // O41 = N41 / S41
+    else if (k === 'mpPct') td.textContent = S > 0 ? pctS(T.total_mp / S * 100) : ''; // X41 = W41 / S41
     else if (k === 'status') {
-      if (T.total_sales_per_day > 0) { const ok = (T.cogs / T.total_sales_per_day * 100) < LIMIT; td.innerHTML = '<span class="badge ' + (ok ? 'badge-ok' : 'badge-bad') + '">' + (ok ? 'COGS PASSED' : 'COGS OVER COST') + '</span>'; }
+      if (S > 0) { const bad = (T.cogs / S * 100) > LIMIT; td.innerHTML = '<span class="badge ' + (bad ? 'badge-bad' : 'badge-ok') + '">' + (bad ? 'COGS OVER COST' : 'COGS PASSED') + '</span>'; }
       else td.innerHTML = '';
     } else td.textContent = fmt(T[k] || 0);
   });
+  // summary under the table (same cells as the Excel)
+  const el = id => document.getElementById(id), put = (id, t) => { const e = el(id); if (e) e.textContent = t; };
+  const less = (T.cogs || 0) - (T.mktCost || 0);
+  put('smCogs', fmt(T.cogs || 0)); put('smMkt', fmt(T.mktCost || 0)); put('smLess', fmt(less)); put('smLessPct', S > 0 ? pctS(less / S * 100) : '');
+  const commi = COMMI_SRC === 'rhea' ? (T.rhea_copy || 0) : (T.sm_kitchen_copy || 0);
+  const direct = (T.gulay || 0) + (T.direct_purchases || 0) + (T.other_expenses || 0);      // =F41+G41+H41
+  put('pCommi', fmt(commi)); put('pDirect', fmt(direct)); put('pTotal', fmt(commi + direct)); put('pSales', fmt(S));
+  put('pPct', S > 0 ? pctS((commi + direct) / S * 100) : '');
+  const tg = numOf(el('tgSales') ? el('tgSales').value : 0), exp45 = tg * TARGET_PCT / 100;
+  put('tgExp', fmt(exp45)); put('tgRemExp', fmt(exp45 - (T.cogs || 0)));
+  const remS = S - tg; put('tgRemSales', fmt(remS));
+  const left = LAST_DAY - lastDay; put('tgDays', String(Math.max(left, 0)));
+  put('tgPerDay', left > 0 ? fmt(remS / left) : '');
+  const rs = el('tgRemSales'); if (rs) rs.classList.toggle('neg', remS < 0);
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const t = document.getElementById('tgSales'); if (!t) return;
+  t.addEventListener('input', () => { commaLive(t); totals(); clearTimeout(t._t); t._t = setTimeout(async () => {
+    const fd = new FormData(); fd.append('ajax_action', 'save_target'); fd.append('ym', YM); fd.append('target', numOf(t.value));
+    try { await fetch('dois_cogs_monitoring.php', {method: 'POST', body: fd}); } catch (e) {}
+  }, 700); });
+  t.addEventListener('focus', () => t.select());
+  t.addEventListener('blur', () => { t.value = fmt(numOf(t.value)); });
+});
 
-// auto-save (debounced)
 function status(tr, t, color) { const s = tr.querySelector('.row-st'); if (s) { s.textContent = t; s.style.color = color || ''; } }
 function changed(el) {
   const tr = el.closest('tr');
@@ -690,26 +761,22 @@ function impErr(t) { document.getElementById('impErr').textContent = t || ''; }
 
 // header text of a column (rows 3-5 of the sheet, merged cells only carry text in their first cell) → DB field
 const IMP_RULES = [
-  [/BILLING TO COMMI\s*\(NON/, null],
-  [/TOTAL COGS|AUTO WARNED|MP COST AVERAGE|AT COST|ACCTG TOTAL/, null],
-  [/DOIS KITCHEN COPY/, 'sm_kitchen_copy'],
+  [/AUTO WARNED|TOTAL\s*\(?COGS|ACCTG TOTAL/, null],
+  [/AT\s*COST|ATCOST/, null],
+  [/GROSS LESS|VAT EXEMPT/, 'total_sales_per_day'],
+  [/(DOIS|SM)\s*KITCHEN COPY/, 'sm_kitchen_copy'],
   [/RHEA COPY/, 'rhea_copy'],
-  [/GULAY BILLING/, 'rhea_copy_parcel'],
   [/GULAY STORE COPY/, 'gulay_store_copy'],
   [/GULAY\s*\(STORE/, 'gulay'],
-  [/MIK\s*MIK/, 'mikmik'],
   [/DIRECT PURCHASES/, 'direct_purchases'],
-  [/OTHERS?\s+EXPENSES/, 'other_expenses'],
+  [/OTHERS?\s+EXPENSES|TUBE ICE/, 'other_expenses'],
   [/TRANSPO/, 'transpo_df_expenses'],
   [/STAFF MEAL/, 'staff_meal_expenses'],
   [/OFFICE SUPPLIES/, 'office_supplies'],
   [/DINING SUPPLIES/, 'dining_supplies'],
   [/MISCELL/, 'refund_misc'],
-  [/TOTAL SALES FROM POS/, 'total_sales_per_day'],
-  [/TOTAL SALES PER DAY/, 'daily_sales'],
-  [/EXTRA FEES/, 'extra_fees'],
-  [/MARKETING PULL-?\s*OUT\s*$/, 'mkt_pullout'],
-  [/GROSS SALES/, 'gross_sales'],
+  [/MKTG\.?\s*PULL-?\s*OUT\s*$|MARKETING PULL-?\s*OUT\s*$/, 'mkt_pullout'],
+  [/^GROSS SALES/, 'gross_sales'],
   [/(^|\s)KG(\s|$)/, 'gas_kg'],
   [/(^|\s)AMOUNT(\s|$)/, 'gas_amount'],
   [/MANPOWER/, 'total_mp']
@@ -751,7 +818,7 @@ function impParseSheet(ws) {
     const o = {entry_date: d}; let any = false;
     FIELDS.forEach(f => o[f] = 0);
     Object.keys(map).forEach(c => { const v = Math.round(impNum(a[i][c]) * 100) / 100; o[map[c]] = v; if (v !== 0) any = true; });
-    // older sheets have no "total sales from POS" column — they used GROSS SALES as the COGS % base
+    // older sheets have no "gross less mktg. pullout" column — they used GROSS SALES as the COGS % base
     if (!used.total_sales_per_day && used.gross_sales) o.total_sales_per_day = o.gross_sales;
     if (any) rows.push(o);
   }
@@ -811,9 +878,9 @@ function impPreview() {
     prev.style.display = 'none'; go.disabled = true; return;
   }
   let sales = 0, cogs = 0;
-  rows.forEach(r => { sales += r.total_sales_per_day; cogs += (COMMI_SRC === 'kitchen' ? r.sm_kitchen_copy : r.rhea_copy) + r.gulay_store_copy + r.gulay + r.mikmik + r.direct_purchases + r.other_expenses; });
+  rows.forEach(r => { sales += r.total_sales_per_day; cogs += (COMMI_SRC === 'rhea' ? r.rhea_copy : r.sm_kitchen_copy) + r.gulay_store_copy + r.gulay + r.direct_purchases + r.other_expenses; });
   info.textContent = rows.length + ' day(s) will be imported into ' + label + '  ·  Total sales ₱' + fmt(sales) + '  ·  Total COGS ₱' + fmt(cogs) + (sales > 0 ? ' (' + pctS(cogs / sales * 100) + ')' : '');
-  prev.innerHTML = '<table><tr><th>Date</th><th>Kitchen copy</th><th>Total sales (POS)</th><th>Manpower</th></tr>' +
+  prev.innerHTML = '<table><tr><th>Date</th><th>Kitchen copy</th><th>Gross less mktg. + VAT exempt</th><th>Manpower</th></tr>' +
     rows.map(r => '<tr><td>' + r.entry_date + '</td><td>' + fmt(r.sm_kitchen_copy) + '</td><td>' + fmt(r.total_sales_per_day) + '</td><td>' + fmt(r.total_mp) + '</td></tr>').join('') + '</table>';
   prev.style.display = 'block'; go.disabled = false;
 }

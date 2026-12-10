@@ -63,11 +63,11 @@ try {
     }
 } catch (Throwable $e) {}
 
-// Which "BILLING TO COMMI (COGS)" column of COGS Monitoring feeds the DOIS line (per month): 'rhea' (default) or 'kitchen'.
+// Which "BILLING TO COMMI (COGS)" column of COGS Monitoring feeds the DOIS line (per month): 'kitchen' (default, as in the Dois Excel) or 'rhea'.
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_cogs_monitoring_set` (
         `ym`           char(7) NOT NULL,
-        `commi_source` varchar(10) NOT NULL DEFAULT 'rhea',
+        `commi_source` varchar(10) NOT NULL DEFAULT 'kitchen',
         PRIMARY KEY (`ym`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 } catch (Throwable $e) {}
@@ -394,7 +394,7 @@ if (!$commiRows) {   // starting lines, same as the Excel (saved once an amount 
         ['id'=>0, 'label'=>'MRKTG EXPENSES', 'sign'=>-1, 'amount'=>0],
     ];
 }
-$commiSrc = function_exists('doisCommiSource') ? doisCommiSource($pdo, $fYear, $fMonth) : 'rhea';
+$commiSrc = function_exists('doisCommiSource') ? doisCommiSource($pdo, $fYear, $fMonth) : 'kitchen';
 $commiDoisNow = commiDois($pdo, $fYear, $fMonth);
 $commiNetNow = commiNet($pdo, $fYear, $fMonth);
 
