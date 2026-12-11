@@ -1,6 +1,15 @@
 <?php
 // ============================================================
-//  dois_income_statement.php — Dois Hero Income Statement
+//  dois_income_statement.php — Dois Income Statement (FS layout)
+//
+//  Same layout and formulas as the "DOIS" sheet of the Dois Income Statement workbook.
+//  Everything is connected, nothing has to be typed twice:
+//    Net Sales        ← Dois Sales Report / Summary (Store Gross)   (can be overtyped)
+//    Sales Discount   ← Dois Sales Report / Summary (Discount total)
+//    Cost of Sales    ← Dois COGS page (Cost of Sales of the month)
+//    Expense lines    ← Dois Disbursement, grouped by Account Title (see $FS_LINES below)
+//  Typed here (saved automatically): Other Income, Depreciation, VAT Payment, Extra Expenses,
+//  Owner / Shareholders pull-out, plus an "+ other" amount beside the lines that have one
 // ============================================================
 require_once '../config.php';
 require_once '../auth.php';
@@ -15,909 +24,504 @@ $pdo  = getPDO();
 $user = currentUser();
 
 // ── Filters ───────────────────────────────────────────────
-$stmtDate = $_GET['date'] ?? date('Y-m-d');
-// Validate date format
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $stmtDate)) $stmtDate = date('Y-m-d');
-$displayDate = date('F d, Y', strtotime($stmtDate));
+$year  = (int)($_GET['year']  ?? date('Y'));
+$month = (int)($_GET['month'] ?? date('n'));
+if ($year  < 2000 || $year  > 2100) $year  = (int)date('Y');
+if ($month < 1    || $month > 12)   $month = (int)date('n');
+$basis   = (($_GET['basis'] ?? 'gross') === 'net') ? 'net' : 'gross';      // gross = what the DOIS sheet uses
+$compare = !isset($_GET['year']) ? true : (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
+$prevY = $month === 1 ? $year - 1 : $year;
+$prevM = $month === 1 ? 12 : $month - 1;
 
-// ── AJAX: Save ────────────────────────────────────────────
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
+// ── Typed-in lines (saved automatically) ──────────────────
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `dois_is_manual` (
+        `id` int(11) NOT NULL AUTO_INCREMENT,
+        `fy` int(4) NOT NULL, `fm` tinyint(2) NOT NULL,
+        `field` varchar(40) NOT NULL,
+        `amount` decimal(15,2) NOT NULL DEFAULT 0.00,
+        `saved_by` varchar(100) DEFAULT NULL,
+        `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uniq_fym` (`fy`,`fm`,`field`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+} catch (Throwable $e) {}
+
+// Lines that get a "+ other" box beside them: line total = automatic amount (Disbursement) + the typed amount (saved automatically)
+// (the Excel has things like =30368.5-918.5 or =1243+2000 on these lines)
+const IS_EXTRA = ['transport_fuel' => 'transport_extra', 'lpg' => 'lpg_extra', 'pest' => 'pest_extra', 'salaries' => 'salaries_extra',
+                  'gov_premium' => 'gov_extra', 'commission' => 'commission_extra', 'representation' => 'representation_extra',
+                  'repairs' => 'repairs_extra', 'marketing' => 'marketing_extra', 'taxes' => 'taxes_extra'];
+// Lines you simply type in (saved automatically). A typed amount replaces the Disbursement amount; empty = Disbursement amount.
+const IS_OVERRIDE = ['admin_shares', 'management', 'communication', 'professional', 'system_dev', 'insurance', 'capex_roi'];
+// Extra Expenses block of the workbook (typed, saved automatically)
+const IS_EXTRA_EXP = ['x_team_building' => 'ADDITIONAL TEAM BUILDING SHARE', 'x_utak' => 'UTAK ANNUAL SUBSCRIPTION',
+                      'x_permit' => 'BUSINESS RENEWAL PERMIT', 'x_influencer' => 'INFLUENCER & FB POST BOOSTING',
+                      'x_obo' => 'OBO/OCCUPANCY PERMIT', 'x_consult' => 'CONSULTATION FEE SIR CHIEF ARIEL',
+                      'x_vat_quarterly' => 'VAT QUARTERLY PAYMENT', 'x_loa' => 'ILOILO CITYHALL LOA'];
+$MANUAL = array_merge(['net_sales', 'other_income', 'depreciation', 'vat_payment', 'owner_pull', 'share_pull'], IS_OVERRIDE, array_values(IS_EXTRA), array_keys(IS_EXTRA_EXP));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_manual'])) {
     header('Content-Type: application/json');
-
-    $fields = [
-        // Revenue
-        'net_sales','sales_discount','cost_of_sales',
-        // Other Income
-        'other_income_royalty',
-        // Operating – Variable
-        'equipment_supplies','depreciation_expense','transportation_fuel','lpg',
-        // Operating – Fixed
-        'rent','water_electricity','drinking_water','pest_control_bio',
-        'common_area_charges','exhaust_cleaning','salaries',
-        // G&A
-        'office_equipment_supplies','philhealth_sss','medical_supplies',
-        'agency_fees','bank_fees','staff_meal','representation_benefits',
-        'professional_fees','communication','freight_storage',
-        'repairs_maintenance','sponsorship_marketing','taxes_licenses',
-        'system_development','construction_progress','insurance',
-        'admin_shares','miscellaneous_expense',
-        // Tax
-        'vat_payment',
-    ];
-
-    $data = [
-        'store_name'   => 'Dois',
-        'stmt_date'    => $_POST['stmt_date'] ?? $stmtDate,
-        'stmt_year'    => (int)date('Y', strtotime($_POST['stmt_date'] ?? $stmtDate)),
-        'stmt_month'   => (int)date('n', strtotime($_POST['stmt_date'] ?? $stmtDate)),
-        'stmt_day'     => (int)date('j', strtotime($_POST['stmt_date'] ?? $stmtDate)),
-        'stmt_label'   => trim($_POST['stmt_label'] ?? ''),
-        'saved_by'     => $user['name'],
-    ];
-    foreach ($fields as $f) $data[$f] = (float)($_POST[$f] ?? 0);
-
-    $cols      = array_keys($data);
-    $dupUpdate = implode(',', array_map(fn($c) => "`$c`=VALUES(`$c`)", $cols));
-
+    $f  = $_POST['field'] ?? '';
+    $fy = (int)($_POST['fy'] ?? 0); $fm = (int)($_POST['fm'] ?? 0);
+    $raw = trim((string)($_POST['amount'] ?? ''));
+    if (!in_array($f, $MANUAL, true) || $fy < 2000 || $fm < 1 || $fm > 12) { echo json_encode(['ok' => false, 'msg' => 'Bad request']); exit; }
     try {
-        $sql = "INSERT INTO dois_income_statement ("
-             . implode(',', array_map(fn($c) => "`$c`", $cols))
-             . ") VALUES (" . implode(',', array_fill(0, count($cols), '?')) . ")"
-             . " ON DUPLICATE KEY UPDATE $dupUpdate";
-        $pdo->prepare($sql)->execute(array_values($data));
+        if ($raw === '') {
+            $pdo->prepare("DELETE FROM dois_is_manual WHERE fy=? AND fm=? AND field=?")->execute([$fy, $fm, $f]);
+        } else {
+            $amt = (float)preg_replace('/[^0-9.\-]/', '', $raw);
+            $pdo->prepare("INSERT INTO dois_is_manual (fy,fm,field,amount,saved_by) VALUES (?,?,?,?,?)
+                           ON DUPLICATE KEY UPDATE amount=VALUES(amount), saved_by=VALUES(saved_by)")
+                ->execute([$fy, $fm, $f, $amt, $user['name']]);
+        }
         echo json_encode(['ok' => true]);
-    } catch (Throwable $e) {
-        echo json_encode(['ok' => false, 'msg' => $e->getMessage()]);
-    }
+    } catch (Throwable $e) { echo json_encode(['ok' => false, 'msg' => $e->getMessage()]); }
     exit;
 }
 
-// ── CSV Export ────────────────────────────────────────────
-if (isset($_GET['export_csv'])) {
-    require_once __DIR__ . '/../lib/xlsx_writer.php';
-    require_once __DIR__ . '/../lib/branch_colors.php';
+// ── FS lines → Account Titles of the Dois Disbursement (edit here to change the grouping) ──
+$FS_LINES = [
+    'equipment_supplies' => ['Equipment and Supplies',            ['Kitchen Supplies', 'Other Equipment']],
+    'transport_fuel'     => ['Transportation and Fuel',           ['Fare & Transportation', 'Fuel & Oil', 'Delivery Expense']],
+    'lpg'                => ['LPG',                               ['Solane']],
+    'rent'               => ['Rent',                              ['Rent', 'CUSA']],
+    'water_elec'         => ['Water and Electricity',             ['Water', 'Light', 'Telephone, Light & Water']],
+    'drinking_water'     => ['Drinking Water',                    ['Drinking Water']],
+    'pest'               => ['Pest Control, Bio Aug,',            ['Pest Control', 'Bio Augmentation']],
+    'exhaust'            => ['Exhaust Cleaning',                  ['Exhaust Cleaning']],
+    'salaries'           => ['Salaries',                          ['Salaries and Wages']],
+    'office'             => ['Office Equipment & Supplies',       ['Office Supplies', 'Office Equipment']],
+    'gov_premium'        => ['Philhealth, Pag-ibig, SSS Premium', ['SSS, PHIC, HDMF Contribution']],
+    'medical'            => ['Medical Supplies',                  ['Medicine']],
+    'commission'         => ['AGENCY FEES/COMMISSION',            ['Commission Expense']],
+    'staff_meal'         => ['Staff Meal',                        ['Staff Meals', 'Meals']],
+    'representation'     => ['Representation/Employee Benefits',  ['Representation Expense']],
+    'professional'       => ['Professional/Administrative Fees',  ['Professional Fee', 'Bookkeeping Fee']],
+    'communication'      => ['Communication',                     ['Communication']],
+    'freight'            => ['Freight Charge & Storage',          []],
+    'repairs'            => ['Repairs and Maintenance',           ['Repairs and Maintenance']],
+    'marketing'          => ['Sponsorship and Marketing',         ['Advertisement', 'Marketing']],
+    'taxes'              => ['Taxes and Licenses-Others(Est)',    ['Taxes and Licenses']],
+    'system_dev'         => ['System Development',                []],
+    'management'         => ['Management Fee',                    ['Management Fees']],
+    'insurance'          => ['Insurance',                         []],
+    'admin_shares'       => ['ADMIN Shares',                      ['Admin Salary Share']],
+    'capex_roi'          => ['CAPEX ROI',                         ['ROI']],
+    'misc'               => ['Miscellaneous Expense',             ['Miscellaneous', 'Others']],
+];
+const IS_VAR_KEYS   = ['equipment_supplies', 'depreciation', 'transport_fuel', 'lpg'];
+const IS_FIXED_KEYS = ['rent', 'water_elec', 'drinking_water', 'pest', 'exhaust', 'salaries'];
+const IS_ADMIN_KEYS = ['office', 'gov_premium', 'medical', 'commission', 'staff_meal', 'representation', 'professional', 'communication',
+                       'freight', 'repairs', 'marketing', 'taxes', 'system_dev', 'management', 'insurance', 'admin_shares', 'capex_roi', 'misc'];
+$OTHER_TITLE_GROUPS = [   // titles that are real but not an expense line of this statement
+    'Purchases (in COGS)' => ['Purchases - Non-Vat', 'Purchases - Vatable'],
+];
 
-    $csvDate = $_GET['date'] ?? date('Y-m-d');
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $csvDate)) $csvDate = date('Y-m-d');
-    $csvRow = null;
+$norm = function ($s) { $s = preg_replace('/\s+/', ' ', trim((string)$s)); return function_exists('mb_strtolower') ? mb_strtolower($s) : strtolower($s); };
+
+// ── Build one month ───────────────────────────────────────
+function hIsBuild(PDO $pdo, int $y, int $m, string $basis, array $FS_LINES, array $OTHER_TITLE_GROUPS, callable $norm): array
+{
+    // Disbursement totals per account title
+    $sums = [];
+    $total = 0.0;
     try {
-        $s = $pdo->prepare("SELECT * FROM `dois_income_statement` WHERE store_name='Dois' AND stmt_date=? LIMIT 1");
-        $s->execute([$csvDate]);
-        $csvRow = $s->fetch() ?: null;
-    } catch (Throwable $ignored) {}
-
-    $cv = fn($k) => $csvRow ? number_format((float)($csvRow[$k] ?? 0), 2, '.', '') : '0.00';
-
-    $netSales    = (float)($csvRow['net_sales']           ?? 0);
-    $salesDisc   = (float)($csvRow['sales_discount']      ?? 0);
-    $cogs        = (float)($csvRow['cost_of_sales']       ?? 0);
-    $royalty     = (float)($csvRow['other_income_royalty']?? 0);
-    $grossProfit = $netSales - $salesDisc - $cogs;
-
-    $varFields   = ['equipment_supplies','depreciation_expense','transportation_fuel','lpg'];
-    $fixedFields = ['rent','water_electricity','drinking_water','pest_control_bio','common_area_charges','exhaust_cleaning','salaries'];
-    $gaFields    = ['office_equipment_supplies','philhealth_sss','medical_supplies','agency_fees','bank_fees',
-                    'staff_meal','representation_benefits','professional_fees','communication','freight_storage',
-                    'repairs_maintenance','sponsorship_marketing','taxes_licenses','system_development',
-                    'construction_progress','insurance','admin_shares','miscellaneous_expense'];
-
-    $varTotal     = array_sum(array_map(fn($f) => (float)($csvRow[$f] ?? 0), $varFields));
-    $fixedTotal   = array_sum(array_map(fn($f) => (float)($csvRow[$f] ?? 0), $fixedFields));
-    $gaTotal      = array_sum(array_map(fn($f) => (float)($csvRow[$f] ?? 0), $gaFields));
-    $opexTotal    = $varTotal + $fixedTotal;
-    $totalExp     = $opexTotal + $gaTotal;
-    $netBeforeTax = $grossProfit - $totalExp + $royalty;
-    $vatPayment   = (float)($csvRow['vat_payment'] ?? 0);
-    $netAfterTax  = $netBeforeTax - $vatPayment;
-
-    $pct = fn($part) => $netSales > 0 ? round($part / $netSales * 100, 1).'%' : '-';
-
-    $varLabels = ['Equipment and Supplies','Depreciation Expense','Transportation and Fuel','LPG'];
-    $fixedLabels = ['Rent','Water and Electricity','Drinking Water','Pest Control, Bio Aug.',
-                    'Common Area Charges','Exhaust Cleaning','Salaries'];
-    $gaLabels = ['Office Equipment & Supplies','Philhealth, Pag-ibig, SSS Premium','Medical Supplies',
-                 'Agency Fees / Commission','Bank Fees','Staff Meal','Representation / Employee Benefits',
-                 'Professional / Administrative Fees','Communication','Freight Charge & Storage',
-                 'Repairs and Maintenance','Sponsorship and Marketing','Taxes and Licenses-Others (Est)',
-                 'System Development','Construction and Progress','Insurance','ADMIN Shares','Miscellaneous Expense'];
-
-    $xlsx = new SimpleXlsxWriter(branchAccentColor('Dois'));
-    $xlsx->title('Dois BRANCH — INCOME STATEMENT ' . date('Y', strtotime($csvDate)));
-    $xlsx->subtitle(date('F d, Y', strtotime($csvDate)));
-    $xlsx->blank();
-    $xlsx->header(['Line Item', 'Amount', '% of Net Sales']);
-
-    $xlsx->sectionRow('REVENUE');
-    $xlsx->row(['Net Sales',              $cv('net_sales'),            $pct($netSales)]);
-    $xlsx->row(['Sales Discount',         $cv('sales_discount'),       $pct($salesDisc)]);
-    $xlsx->row(['Cost of Sales',          $cv('cost_of_sales'),        $pct($cogs)]);
-    $xlsx->totalRow(['GROSS PROFIT',      number_format($grossProfit,2,'.',''), $pct($grossProfit)]);
-    $xlsx->row(['Other Income - Royalty', $cv('other_income_royalty'), $pct($royalty)]);
-    $xlsx->blank();
-
-    $xlsx->sectionRow('OPERATING EXPENSES - VARIABLE');
-    foreach ($varFields as $i => $f)
-        $xlsx->row([$varLabels[$i], $cv($f), $pct((float)($csvRow[$f] ?? 0))]);
-    $xlsx->totalRow(['TOTAL VARIABLE', number_format($varTotal,2,'.',''), $pct($varTotal)]);
-    $xlsx->blank();
-
-    $xlsx->sectionRow('OPERATING EXPENSES - FIXED');
-    foreach ($fixedFields as $i => $f)
-        $xlsx->row([$fixedLabels[$i], $cv($f), $pct((float)($csvRow[$f] ?? 0))]);
-    $xlsx->totalRow(['TOTAL FIXED', number_format($fixedTotal,2,'.',''), $pct($fixedTotal)]);
-    $xlsx->totalRow(['TOTAL OPERATING EXPENSES', number_format($opexTotal,2,'.',''), $pct($opexTotal)]);
-    $xlsx->blank();
-
-    $xlsx->sectionRow('GENERAL AND ADMINISTRATIVE EXPENSES');
-    foreach ($gaFields as $i => $f)
-        $xlsx->row([$gaLabels[$i], $cv($f), $pct((float)($csvRow[$f] ?? 0))]);
-    $xlsx->totalRow(['TOTAL ADMINISTRATIVE EXPENSES', number_format($gaTotal,2,'.',''), $pct($gaTotal)]);
-    $xlsx->blank();
-
-    $xlsx->sectionRow('TOTALS');
-    $xlsx->row(['Total Expenses',               number_format($totalExp,2,'.',''),     $pct($totalExp)]);
-    $xlsx->row(['Net Income (Loss) Before Tax', number_format($netBeforeTax,2,'.',''), $pct($netBeforeTax)]);
-    $xlsx->row(['VAT Payment',                  $cv('vat_payment'),                    $pct($vatPayment)]);
-    $xlsx->totalRow(['NET INCOME AFTER TAX',    number_format($netAfterTax,2,'.',''),  $pct($netAfterTax)]);
-    $xlsx->blank();
-    $xlsx->footer('Generated by SalesHub — ' . date('Y-m-d H:i:s'));
-    $xlsx->columnWidths([38,16,14]);
-    $xlsx->output('income_statement_dois_'.$csvDate.'.xlsx');
-}
-
-// ── Load saved data ───────────────────────────────────────
-$row = null;
-try {
-    $stmt = $pdo->prepare("SELECT * FROM dois_income_statement WHERE store_name='Dois' AND stmt_date=? LIMIT 1");
-    $stmt->execute([$stmtDate]);
-    $row = $stmt->fetch() ?: null;
-} catch (Throwable $ignored) {}
-
-$v = fn($k) => $row ? number_format((float)($row[$k] ?? 0), 2, '.', '') : '0.00';
-// ── Auto-pull gross total from Branch Summary Report ──────
-// Net Sales = SUM(gross_sales) for the selected month.
-// This mirrors the Summary Report page's own logic: for each date, the
-// Sales Report's Gross Sales wins if present (even if that Summary row
-// hasn't been clicked "Save" yet); otherwise fall back to whatever was
-// saved in dois_report_entries. This keeps this total identical to the
-// TOTAL shown at the bottom of the Summary Report, regardless of which
-// individual day-rows have been manually saved.
-$expYear  = (int)date('Y', strtotime($stmtDate));
-$expMonth = (int)date('n', strtotime($stmtDate));
-$storeGrossTotal = 0;
-try {
-    $savedGross = [];
-    $sgStmt = $pdo->prepare("SELECT report_date, gross_sales FROM dois_report_entries WHERE store_name='Dois' AND YEAR(report_date)=? AND MONTH(report_date)=?");
-    $sgStmt->execute([$expYear, $expMonth]);
-    foreach ($sgStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $savedGross[$r['report_date']] = (float)$r['gross_sales'];
-
-    $srGross = [];
-    $srStmt = $pdo->prepare("SELECT report_date, gross_sales FROM dois_sales_report WHERE store_name='Dois' AND YEAR(report_date)=? AND MONTH(report_date)=?");
-    $srStmt->execute([$expYear, $expMonth]);
-    foreach ($srStmt->fetchAll(PDO::FETCH_ASSOC) as $r) $srGross[$r['report_date']] = (float)$r['gross_sales'];
-
-    $allDates = array_unique(array_merge(array_keys($savedGross), array_keys($srGross)));
-    foreach ($allDates as $d) {
-        if (isset($srGross[$d]) && $srGross[$d] != 0) {
-            $storeGrossTotal += $srGross[$d];
-        } elseif (isset($savedGross[$d])) {
-            $storeGrossTotal += $savedGross[$d];
+        $st = $pdo->prepare("SELECT account_title, COALESCE(SUM(gross),0) g, COALESCE(SUM(net_of_vat),0) n, COUNT(*) c
+                             FROM dois_disbursement WHERE YEAR(entry_date)=? AND MONTH(entry_date)=? GROUP BY account_title");
+        $st->execute([$y, $m]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = $norm($r['account_title']);
+            $v = $basis === 'net' ? (float)$r['n'] : (float)$r['g'];
+            $sums[$k] = ['t' => $r['account_title'], 'v' => ($sums[$k]['v'] ?? 0) + $v, 'c' => ($sums[$k]['c'] ?? 0) + (int)$r['c']];
+            $total += $v;
         }
+    } catch (Throwable $e) {}
+
+    $used = [];
+    $take = function (array $titles) use (&$sums, &$used, $norm): array {
+        $v = 0.0; $c = 0;
+        foreach ($titles as $t) { $k = $norm($t); if (isset($sums[$k])) { $v += $sums[$k]['v']; $c += $sums[$k]['c']; $used[$k] = true; } }
+        return [$v, $c];
+    };
+
+    $L = []; $cnt = [];
+    foreach ($FS_LINES as $key => [$label, $titles]) { [$L[$key], $cnt[$key]] = $take($titles); }
+    // Net Sales (auto) = Store Gross total, Sales Discount = Discount total — same rule as the Dois Summary Report:
+    // the Sales Report of the day wins when it has a Gross, otherwise the saved Summary row is used.
+    $L['sales_discount'] = 0.0; $cnt['sales_discount'] = 0;
+    $L['net_sales_auto'] = 0.0;
+    try {
+        $sav = []; $sr = [];
+        $q = $pdo->prepare("SELECT report_date, gross_sales g, discounted d FROM dois_report_entries WHERE store_name='Dois' AND YEAR(report_date)=? AND MONTH(report_date)=?");
+        $q->execute([$y, $m]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $sav[$r['report_date']] = [(float)$r['g'], (float)$r['d']];
+        $q = $pdo->prepare("SELECT report_date, gross_sales g, discount d FROM dois_sales_report WHERE store_name='Dois' AND YEAR(report_date)=? AND MONTH(report_date)=?");
+        $q->execute([$y, $m]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $sr[$r['report_date']] = [(float)$r['g'], (float)$r['d']];
+        $gross = 0.0; $disc = 0.0; $dn = 0;
+        foreach (array_unique(array_merge(array_keys($sav), array_keys($sr))) as $d) {
+            $pick = (isset($sr[$d]) && $sr[$d][0] != 0) ? $sr[$d] : ($sav[$d] ?? [0.0, 0.0]);
+            $gross += $pick[0]; $disc += $pick[1]; if ($pick[1] != 0) $dn++;
+        }
+        $L['net_sales_auto'] = round($gross, 2); $L['sales_discount'] = round($disc, 2); $cnt['sales_discount'] = $dn;
+    } catch (Throwable $e) {}
+    [$purch, $purchCnt] = $take($OTHER_TITLE_GROUPS['Purchases (in COGS)']);
+
+    // Cost of Sales from the Dois COGS page
+    $L['cogs'] = 0.0; $cogsRows = 0;
+    try {
+        $st = $pdo->prepare("SELECT COALESCE(SUM(cos),0), COUNT(*) FROM dois_cogs WHERE store_name='Dois' AND cogs_year=? AND cogs_month=?");
+        $st->execute([$y, $m]);
+        [$L['cogs'], $cogsRows] = array_map('floatval', $st->fetch(PDO::FETCH_NUM));
+    } catch (Throwable $e) {}
+
+    // Typed-in lines
+    $man = [];
+    try {
+        $st = $pdo->prepare("SELECT field, amount FROM dois_is_manual WHERE fy=? AND fm=?");
+        $st->execute([$y, $m]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $man[$r['field']] = (float)$r['amount'];
+    } catch (Throwable $e) {}
+    // Depreciation is the same every month → carry the latest earlier value forward when none is typed for this month
+    $depCarried = null;
+    if (!array_key_exists('depreciation', $man)) {
+        try {
+            $st = $pdo->prepare("SELECT amount, fy, fm FROM dois_is_manual WHERE field='depreciation' AND (fy < ? OR (fy = ? AND fm < ?)) ORDER BY fy DESC, fm DESC LIMIT 1");
+            $st->execute([$y, $y, $m]);
+            if ($r = $st->fetch(PDO::FETCH_ASSOC)) { $man['depreciation'] = (float)$r['amount']; $depCarried = date('M Y', mktime(0, 0, 0, (int)$r['fm'], 1, (int)$r['fy'])); }
+        } catch (Throwable $e) {}
     }
-} catch (Throwable $ignored) {}
-$netSalesAuto = number_format($storeGrossTotal, 2, '.', '');
-// ── Expenses column totals (for the selected month) ──────
-$expCols = [
-    'amount_w_vat','vat','amount_wo_vat','non_vat','total_amount',
-    'purchases','salaries','rent','medicine','lpg','repairs_maintenance',
-    'fuel_trans','communication','transportation','light','drinking_water',
-    'water','sss_phic_hdmf','taxes_licences','office_supplies','kitchen_supplies',
-    'bio_pest_control','representation','miscellaneous','sir_budoy_nikki',
-    'staff_meal','marketing','sales_discounts','row_total'
-];
-$expTotals = [];
-try {
-    $selectParts = implode(',', array_map(fn($c) => "COALESCE(SUM(`$c`),0) AS `$c`", $expCols));
-    $expStmt = $pdo->prepare("SELECT $selectParts FROM `dois_expenses` WHERE YEAR(expense_date)=? AND MONTH(expense_date)=?");
-    $expStmt->execute([$expYear, $expMonth]);
-    $expTotals = $expStmt->fetch() ?: [];
-} catch (Throwable $ignored) {}
-$ef = fn($k) => isset($expTotals[$k]) ? number_format((float)$expTotals[$k], 2, '.', ',') : '0.00';
-// ── Auto VAT Payment = total VAT from expenses ledger ─────
-$vatAuto = (float)($expTotals['vat'] ?? 0);
-$vatAutoFmt = $vatAuto > 0 ? number_format($vatAuto, 2, '.', '') : '0.00';
+    // Transportation and Fuel = DF, FARE, FUEL (automatic, from the Disbursement) + a typed "other" amount (like =7144.5+3525 in Excel)
+    foreach (IS_EXTRA as $__lk => $__ek) {
+        $L[$__lk . '_auto'] = $L[$__lk];
+        $L[$__ek]           = $man[$__ek] ?? 0.0;
+        $L[$__lk]           = $L[$__lk . '_auto'] + $L[$__ek];
+    }
+    // ADMIN Shares: type it here (saved automatically); leave empty to use the Disbursement's "Admin Salary Share"
+    foreach (IS_OVERRIDE as $__ok) {
+        $L[$__ok . '_auto'] = $L[$__ok];
+        if (array_key_exists($__ok, $man)) $L[$__ok] = $man[$__ok];
+    }
+    $L['other_income'] = $man['other_income'] ?? 0.0;
+    $L['depreciation'] = $man['depreciation'] ?? 0.0;
+    $L['vat_payment']  = $man['vat_payment']  ?? 0.0;
+    $L['owner_pull']   = $man['owner_pull']   ?? 0.0;
+    $L['share_pull']   = $man['share_pull']   ?? 0.0;
+    foreach (IS_EXTRA_EXP as $__xk => $__xl) $L[$__xk] = $man[$__xk] ?? 0.0;
+    $netSalesTyped = array_key_exists('net_sales', $man);
+    $L['net_sales'] = $netSalesTyped ? $man['net_sales'] : $L['net_sales_auto'];
 
+    // Not part of the statement
+    $unmapped = [];
+    foreach ($sums as $k => $s) if (!isset($used[$k]) && abs($s['v']) > 0.004) $unmapped[] = [$s['t'] === '' ? '(no account title)' : $s['t'], $s['v'], $s['c']];
 
-// ── Auto-map: Income Statement line items pulled from the Expenses Ledger ──
-// Any field listed here mirrors the matching (or combined) column total from
-// the branch's Expenses Ledger for the selected month, the same way Net
-// Sales mirrors the Summary Report and VAT Payment already mirrored the
-// ledger's VAT column. These fields become read-only on the form below.
-$autoExpenseMap = [
-    'sales_discount'            => ['sales_discounts'],
-    'transportation_fuel'       => ['fuel_trans'],
-    'lpg'                       => ['lpg'],
-    'rent'                      => ['rent'],
-    'water_electricity'         => ['light','water'],
-    'drinking_water'            => ['drinking_water'],
-    'pest_control_bio'          => ['bio_pest_control'],
-    'salaries'                  => ['salaries'],
-    'office_equipment_supplies' => ['office_supplies'],
-    'philhealth_sss'            => ['sss_phic_hdmf'],
-    'medical_supplies'          => ['medicine'],
-    'staff_meal'                => ['staff_meal'],
-    'representation_benefits'   => ['representation'],
-    'communication'             => ['communication'],
-    'repairs_maintenance'       => ['repairs_maintenance'],
-    'sponsorship_marketing'     => ['marketing'],
-    'taxes_licenses'            => ['taxes_licences'],
-    'miscellaneous_expense'     => ['miscellaneous'],
-];
-$autoExpenseVal = [];
-foreach ($autoExpenseMap as $__field => $__cols) {
-    $__sum = 0.0;
-    foreach ($__cols as $__c) $__sum += (float)($expTotals[$__c] ?? 0);
-    $autoExpenseVal[$__field] = number_format($__sum, 2, '.', '');
+    $L = hIsTotals($L);
+    return ['L' => $L, 'cnt' => $cnt, 'man' => $man, 'netSalesTyped' => $netSalesTyped, 'depCarried' => $depCarried,
+            'cogsRows' => (int)$cogsRows, 'purch' => $purch, 'purchCnt' => $purchCnt, 'unmapped' => $unmapped, 'total' => $total];
 }
-$autoBadge = '<span style="font-family:var(--font-m);font-size:.58rem;color:var(--accent);margin-left:8px;background:rgba(15,123,92,.08);padding:2px 7px;border-radius:10px;border:1px solid rgba(15,123,92,.15)">↳ Auto from Expenses</span>';
-$autoAttrs  = 'readonly tabindex="-1" style="background:#f0fdf4;color:var(--accent);font-weight:700;cursor:default;border-color:rgba(15,123,92,.2)"';
+function hIsTotals(array $L): array
+{
+    $sum = function (array $keys) use ($L) { $s = 0.0; foreach ($keys as $k) $s += (float)($L[$k] ?? 0); return $s; };
+    $L['gross_profit']  = $L['net_sales'] - $L['sales_discount'] - $L['cogs'];
+    $L['var_total']     = $sum(IS_VAR_KEYS);
+    $L['fixed_total']   = $sum(IS_FIXED_KEYS);
+    $L['opex_total']    = $L['var_total'] + $L['fixed_total'];
+    $L['admin_total']   = $sum(IS_ADMIN_KEYS);
+    $L['total_exp']     = $L['opex_total'] + $L['admin_total'];
+    $L['nibt']          = $L['gross_profit'] + $L['other_income'] - $L['total_exp'];
+    $L['niat']          = $L['nibt'] - $L['vat_payment'];
+    $L['extra_total']   = $sum(array_keys(IS_EXTRA_EXP));
+    $L['net_after']     = $L['niat'] - $L['extra_total'];
+    $L['net_income']    = $L['net_after'] - $L['owner_pull'] - $L['share_pull'];
+    $L['add_dep']       = $L['depreciation'];
+    $L['np_final']      = $L['net_income'] + $L['add_dep'];
+    return $L;
+}
 
+$cur  = hIsBuild($pdo, $year, $month, $basis, $FS_LINES, $OTHER_TITLE_GROUPS, $norm);
+$prev = $compare ? hIsBuild($pdo, $prevY, $prevM, $basis, $FS_LINES, $OTHER_TITLE_GROUPS, $norm) : null;
 
+$monthLabel = strtoupper(date('F Y', mktime(0, 0, 0, $month, 1, $year)));
+$prevLabel  = strtoupper(date('F Y', mktime(0, 0, 0, $prevM, 1, $prevY)));
 
+$money = function ($n) { $n = (float)$n; return abs($n) < 0.005 ? '—' : number_format($n, 2, '.', ','); };
+$pctOf = function ($n, $base) { return (abs($n) < 0.005 || abs($base) < 0.005) ? '' : number_format($n / $base * 100, 0) . '%'; };
 
+// ── Row layout (mirrors the FS sheet) ─────────────────────
+// [type, key, label]   types: sec (section heading) · line · total · grand · typed (editable) · note
+$ROWS = [
+    ['line',  'net_sales',      'Net Sales'],
+    ['line',  'sales_discount', 'Sales Discount'],
+    ['line',  'cogs',           'Cost of Sales'],
+    ['total', 'gross_profit',   'Gross Profit'],
+    ['typed', 'other_income',   'Other Income-Royalty'],
+    ['sec',   '',               'Operating Expenses'],
+    ['line',  'equipment_supplies', null], ['typed', 'depreciation', 'Depreciation Expense'], ['line', 'transport_fuel', null], ['line', 'lpg', null],
+    ['sub',   'var_total',      'Total'],
+    ['sec2',  '',               'Fixed:'],
+    ['line',  'rent', null], ['line', 'water_elec', null], ['line', 'drinking_water', null], ['line', 'pest', null],
+    ['line',  'exhaust', null], ['line', 'salaries', null],
+    ['sub',   'fixed_total',    'Total'],
+    ['total', 'opex_total',     'Total Operating Expenses'],
+    ['sec',   '',               'General and Administrative Expenses'],
+    ['line', 'office', null], ['line', 'gov_premium', null], ['line', 'medical', null], ['line', 'commission', null],
+    ['line', 'staff_meal', null], ['line', 'representation', null], ['line', 'professional', null], ['line', 'communication', null],
+    ['line', 'freight', null], ['line', 'repairs', null], ['line', 'marketing', null], ['line', 'taxes', null],
+    ['line', 'system_dev', null], ['line', 'management', null], ['line', 'insurance', null],
+    ['line', 'admin_shares', null], ['line', 'capex_roi', null], ['line', 'misc', null],
+    ['total', 'admin_total',    'Total Administrative Expenses'],
+    ['total', 'total_exp',      'Total Expenses'],
+    ['grand', 'nibt',           'Net Income (Loss) Before Taxes'],
+    ['typed', 'vat_payment',    'VAT PAYMENT'],
+    ['grand', 'niat',           'Net Income after Tax'],
+    ['sec',   '',               'EXTRA EXPENSES:'],
+];
+foreach (IS_EXTRA_EXP as $__xk => $__xl) $ROWS[] = ['typed', $__xk, $__xl];
+$ROWS = array_merge($ROWS, [
+    ['grand', 'net_after',      'Net after Extra Expenses'],
+    ['typed', 'owner_pull',     'OWNER PULL OUTSHARES'],
+    ['typed', 'share_pull',     'SHAREHOLDERS PULL OUT SHARES'],
+    ['grand', 'net_income',     'NET INCOME'],
+    ['line',  'add_dep',        'ADD BACK DEPRECIATION'],
+    ['final', 'np_final',       'NET PROFIT ADD DEPRECIATION'],
+]);
+$labelOf = function ($key, $given) use ($FS_LINES) { return $given ?? ($FS_LINES[$key][0] ?? $key); };
+$titlesOf = function ($key) use ($FS_LINES) { return isset($FS_LINES[$key]) ? implode(' + ', $FS_LINES[$key][1]) : ''; };
 
-$pageTitle  = 'Income Statement';
+$pageTitle  = 'Dois Income Statement';
 $activePage = 'dois_income_statement';
+$bodyClass  = 'sp-dois_income_statement';
 include '../layout.php';
 ?>
 
-<style>
-.is-wrap { max-width: 780px; margin: 0 auto; }
-.is-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-  margin-bottom: 20px;
-}
-.is-header {
-  background: #1e3060;
-  color: #fff;
-  padding: 18px 28px 14px;
-}
-.is-header-title {
-  font-family: var(--font-m);
-  font-size: .62rem;
-  text-transform: uppercase;
-  letter-spacing: .12em;
-  color: rgba(255,255,255,.5);
-  margin-bottom: 4px;
-}
-.is-header-main {
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -.02em;
-  color: #fff;
-}
-.is-header-date {
-  font-family: var(--font-m);
-  font-size: .72rem;
-  color: rgba(255,255,255,.6);
-  margin-top: 3px;
-}
-.is-body { padding: 0; }
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script>
+/* If style.css did not load completely (slow / dropped request), load it again instead of showing an unstyled page */
+(function () {
+  function ok() { return getComputedStyle(document.documentElement).getPropertyValue('--css-ok').trim() === '1'; }
+  function fix() {
+    if (ok()) return;
+    var l = document.querySelector('link[href*="assets/css/style.css"]'); if (!l) return;
+    var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = l.href.replace(/[?&]r=\d+/, '') + (l.href.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
+    n.onload = function () { if (!ok()) again(); }; n.onerror = again; document.head.appendChild(n);
+  }
+  function again() { try { if (!sessionStorage.getItem('cssRetry')) { sessionStorage.setItem('cssRetry', '1'); location.reload(); } } catch (e) {} }
+  window.addEventListener('load', function () { setTimeout(fix, 150); if (ok()) { try { sessionStorage.removeItem('cssRetry'); } catch (e) {} } });
+})();
+</script>
 
-/* Section heading row */
-.is-section {
-  background: #f0f2f5;
-  padding: 8px 28px;
-  font-family: var(--font-m);
-  font-size: .62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  color: var(--subtext2);
-  border-top: 1px solid var(--border);
-}
-.is-subsection {
-  padding: 6px 28px 2px 40px;
-  font-family: var(--font-m);
-  font-size: .6rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--subtext);
-  border-bottom: 1px solid #f0f2f5;
-}
-
-/* Row */
-.is-row {
-  display: flex;
-  align-items: center;
-  padding: 0 28px 0 44px;
-  border-bottom: 1px solid #f4f5f7;
-  min-height: 38px;
-  transition: background .1s;
-}
-.is-row:hover { background: #fafbfc; }
-.is-row.indent2 { padding-left: 60px; }
-.is-label {
-  flex: 1;
-  font-size: .78rem;
-  color: var(--text);
-  padding: 6px 0;
-}
-.is-input-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 160px;
-  justify-content: flex-end;
-}
-.is-input {
-  width: 130px;
-  padding: 5px 10px;
-  text-align: right;
-  font-family: var(--font-m);
-  font-size: .78rem;
-  color: var(--text);
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  outline: none;
-  transition: border-color .15s, box-shadow .15s;
-}
-.is-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(15,123,92,.08);
-}
-.is-input.is-input-auto {
-  background: #eff6ff;
-  border-color: #93c5fd;
-}
-.is-input.is-input-auto:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59,130,246,.12);
-}
-.is-pct {
-  font-family: var(--font-m);
-  font-size: .7rem;
-  color: var(--subtext);
-  width: 36px;
-  text-align: right;
-}
-.is-pct.red  { color: var(--accent2); font-weight: 600; }
-.is-pct.green{ color: var(--accent);  font-weight: 600; }
-.is-pct.gold { color: var(--accent3); font-weight: 600; }
-
-/* Total rows */
-.is-total {
-  display: flex;
-  align-items: center;
-  padding: 8px 28px 8px 44px;
-  background: #f8f9fb;
-  border-top: 2px solid var(--border2);
-  border-bottom: 1px solid var(--border);
-}
-.is-total.underline { border-bottom: 2px solid var(--border2); }
-.is-total-label {
-  flex: 1;
-  font-family: var(--font-m);
-  font-size: .72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  color: var(--subtext2);
-}
-.is-total-val {
-  font-family: var(--font-m);
-  font-size: .88rem;
-  font-weight: 800;
-  color: var(--text);
-  min-width: 130px;
-  text-align: right;
-}
-.is-total-pct {
-  font-family: var(--font-m);
-  font-size: .7rem;
-  font-weight: 700;
-  width: 36px;
-  text-align: right;
-  margin-left: 6px;
-}
-
-/* Net Income highlight */
-.is-net {
-  background: #fffbeb;
-  border-top: 2px solid var(--accent3) !important;
-}
-.is-net .is-total-label { color: var(--accent3); font-size: .82rem; }
-.is-net .is-total-val   { color: var(--accent3); font-size: 1rem; }
-
-/* Controls */
-.is-controls {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 18px;
-}
-
-.flash.toast {
-  position: fixed; top: 68px; right: 22px;
-  z-index: 9999; max-width: 320px;
-  animation: fadeSlideDown .3s ease;
-}
-</style>
-
-<!-- Controls -->
 <div class="is-controls">
-  <form method="GET" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <input type="date" name="date" class="form-control" style="max-width:180px"
-           value="<?= htmlspecialchars($stmtDate) ?>" onchange="this.form.submit()">
+  <form class="di-1" method="GET" id="isForm">
+    <select name="month" class="form-control di-2" onchange="this.form.submit()">
+      <?php for ($m = 1; $m <= 12; $m++): ?>
+      <option value="<?= $m ?>" <?= $m === $month ? 'selected' : '' ?>><?= date('F', mktime(0, 0, 0, $m, 1)) ?></option>
+      <?php endfor; ?>
+    </select>
+    <select name="year" class="form-control di-3" onchange="this.form.submit()">
+      <?php for ($y = (int)date('Y') + 1; $y >= 2024; $y--): ?>
+      <option value="<?= $y ?>" <?= $y === $year ? 'selected' : '' ?>><?= $y ?></option>
+      <?php endfor; ?>
+    </select>
+    <select name="basis" class="form-control di-4" onchange="this.form.submit()">
+      <option value="gross" <?= $basis === 'gross' ? 'selected' : '' ?>>Amount: Gross</option>
+      <option value="net"   <?= $basis === 'net'   ? 'selected' : '' ?>>Amount: Net of VAT</option>
+    </select>
+    <label class="di-5">
+      <input type="checkbox" name="compare" value="1" <?= $compare ? 'checked' : '' ?> onchange="this.form.submit()"> Show previous month
+    </label>
   </form>
-  <button class="btn btn-primary" onclick="saveAll()">💾 Save</button>
-  <a id="csvBtn" href="dois_income_statement.php?export_csv=1&date=<?= htmlspecialchars($stmtDate) ?>" class="btn btn-ghost" style="gap:6px">⬇ Download Excel</a>
-  <span id="saveStatus" style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)"></span>
+  <label class="di-5">
+    <input type="checkbox" id="hideZero" onchange="toggleZero()"> Hide zero lines
+  </label>
+  <a href="dois_acc_title.php" class="btn btn-ghost">⚙ Account Titles</a>
+  <a href="dois_disbursement.php?month=<?= sprintf('%04d-%02d', $year, $month) ?>" class="btn btn-ghost">🧾 Disbursement</a>
+  <button type="button" class="btn btn-ghost" onclick="window.print()">🖨 Print</button>
 </div>
 
-<div class="is-wrap" style="max-width:100%;margin-bottom:20px">
-
-  <!-- ── Dois Expenses Summary ── -->
-  <div class="is-card" style="overflow-x:auto">
-    <div style="background:#1e3a5f;padding:12px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div>
-        <div style="font-family:var(--font-m);font-size:.58rem;text-transform:uppercase;letter-spacing:.12em;color:rgba(255,255,255,.5);margin-bottom:2px">Dois Branch</div>
-        <div style="font-size:.92rem;font-weight:700;color:#fff;letter-spacing:-.02em">
-          EXPENSES LEDGER SUMMARY — <?= date('F Y', strtotime($stmtDate)) ?>
-        </div>
-      </div>
-      <a href="dois_expenses.php?month=<?= $expMonth ?>&year=<?= $expYear ?>"
-         class="btn btn-ghost btn-sm" style="color:#93c5fd;border-color:rgba(147,197,253,.25);background:rgba(147,197,253,.07);font-size:.65rem">
-        View Full Ledger →
-      </a>
-    </div>
-
-    <?php
-    $expGroups = [
-      'VAT BREAKDOWN' => [
-        'amount_w_vat'   => 'Amount w/ VAT',
-        'vat'            => 'VAT',
-        'amount_wo_vat'  => 'Amount w/out VAT',
-        'non_vat'        => 'Non VAT',
-        'total_amount'   => 'TOTAL AMOUNT',
-      ],
-      'EXPENSE CATEGORIES' => [
-        'purchases'          => 'Purchases',
-        'salaries'           => 'Salaries',
-        'rent'               => 'Rent',
-        'medicine'           => 'Medicine',
-        'lpg'                => 'LPG',
-        'repairs_maintenance'=> 'Repairs & Maintenance',
-        'fuel_trans'         => 'Fuel & Trans',
-        'communication'      => 'Communication',
-        'transportation'     => 'Transportation / Delivery fee',
-        'light'              => 'Light',
-        'drinking_water'     => 'Drinking Water',
-        'water'              => 'Water',
-        'sss_phic_hdmf'      => 'SSS / PHIC / HDMF',
-        'taxes_licences'     => 'Taxes & Licences',
-        'office_supplies'    => 'Office Supplies',
-        'kitchen_supplies'   => 'Kitchen Supplies',
-        'bio_pest_control'   => 'Bio Aug. / Pest Control',
-        'representation'     => 'Representation',
-        'miscellaneous'      => 'Miscellaneous',
-        'sir_budoy_nikki'    => "Sir Budoy / M'Nikki",
-        'staff_meal'         => 'Staff Meal',
-        'marketing'          => 'Marketing',
-        'sales_discounts'    => 'Sales Discounts',
-        'row_total'          => 'ROW TOTAL',
-      ],
-    ];
-    foreach ($expGroups as $groupName => $cols): ?>
-    <div style="overflow-x:auto">
-      <table style="border-collapse:collapse;width:max-content;min-width:100%">
-        <thead>
-          <tr>
-            <td colspan="<?= count($cols) ?>"
-                style="background:#162d4a;color:rgba(255,255,255,.6);font-family:var(--font-m);font-size:.55rem;
-                       text-transform:uppercase;letter-spacing:.1em;padding:5px 12px;border-bottom:1px solid #2d5480">
-              <?= $groupName ?>
-            </td>
-          </tr>
-          <tr>
-            <?php foreach ($cols as $col => $label):
-              $isTotal = in_array($col, ['total_amount','row_total']);
-            ?>
-            <th style="background:<?= $isTotal ? '#1a4a2e' : '#1e3a5f' ?>;color:#fff;
-                       font-family:var(--font-m);font-size:.52rem;font-weight:700;
-                       text-transform:uppercase;letter-spacing:.05em;
-                       padding:8px 10px;border:1px solid #2d5480;
-                       white-space:normal;text-align:center;min-width:100px;max-width:120px;line-height:1.3">
-              <?= htmlspecialchars($label) ?>
-            </th>
-            <?php endforeach; ?>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <?php foreach ($cols as $col => $label):
-              $val = $expTotals[$col] ?? 0;
-              $isTotal   = in_array($col, ['total_amount','row_total']);
-              $isZero    = (float)$val == 0;
-              $bgColor   = $isTotal ? '#f0fdf4' : ($isZero ? '#f8f9fb' : '#fff');
-              $txtColor  = $isTotal ? 'var(--accent)' : ($isZero ? 'var(--muted)' : 'var(--text)');
-              $fWeight   = $isTotal ? '800' : ($isZero ? '400' : '600');
-            ?>
-            <td style="background:<?= $bgColor ?>;border:1px solid #e3e6ea;
-                       padding:9px 10px;text-align:right;
-                       font-family:var(--font-m);font-size:.72rem;
-                       color:<?= $txtColor ?>;font-weight:<?= $fWeight ?>;
-                       white-space:nowrap;min-width:100px">
-              <?= $isZero ? '<span style="color:var(--muted)">—</span>' : $ef($col) ?>
-            </td>
-            <?php endforeach; ?>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <?php endforeach; ?>
-
-  </div><!-- /expenses summary card -->
-</div><!-- /is-wrap expenses -->
-
-<div class="is-wrap">
+<div class="is-wrap<?= $compare ? ' compare' : '' ?>">
 <div class="is-card">
-
-  <!-- Header -->
-  <div class="is-header">
-    <div class="is-header-title">Dois Branch</div>
-    <div class="is-header-main">INCOME STATEMENT <?= date('Y', strtotime($stmtDate)) ?></div>
-    <div class="is-header-date"><?= $displayDate ?></div>
+  <div class="fs-title">
+    <b>DOIS INCOME STATEMENT <?= (int)$year ?></b>
+    <span>Dois Branch · expenses from Dois Disbursement by Account Title · shown as <?= $basis === 'net' ? 'Net of VAT' : 'Gross (incl. VAT)' ?></span>
   </div>
 
-  <div class="is-body">
-
-    <!-- ── REVENUE ── -->
-    <div class="is-section">Revenue</div>
+  <table class="fs-table" id="fsTable">
+    <thead>
+      <tr>
+        <th></th>
+        <?php if ($compare): ?><th><?= htmlspecialchars($prevLabel) ?></th><th class="di-6"></th><?php endif; ?>
+        <th class="cur"><?= htmlspecialchars($monthLabel) ?></th><th class="cur di-6"></th>
+      </tr>
+    </thead>
+    <tbody>
     <?php
-    $rows_revenue = [
-      ['sales_discount',  'Sales Discount',   true,  'red'],
-      ['cost_of_sales',   'Cost of Sales',    true,  'red'],
-    ];
+    foreach ($ROWS as [$type, $key, $given]):
+        if ($type === 'sec' || $type === 'sec2'):
+            $cols = $compare ? 5 : 3; ?>
+      <tr class="<?= $type ?>"><td colspan="<?= $cols ?>"><?= htmlspecialchars($given) ?></td></tr>
+    <?php   continue; endif;
+        $label = $labelOf($key, $given);
+        $vCur  = $cur['L'][$key] ?? 0; $vPrev = $prev ? ($prev['L'][$key] ?? 0) : 0;
+        $isTyped = ($type === 'typed') || $key === 'net_sales' || in_array($key, IS_OVERRIDE, true);
+        $zero = ($type === 'line' && !in_array($key, IS_OVERRIDE, true) && !isset(IS_EXTRA[$key]) && abs($vCur) < 0.005 && (!$prev || abs($vPrev) < 0.005));
+        $tip  = $titlesOf($key);
+        $showPct = !in_array($key, ['net_sales'], true);
+        $rowClass = $type . ($zero ? ' zero' : '');
+        $negCls = function ($v) use ($key) { return ($v < 0 && in_array($key, ['gross_profit','nibt','niat','net_after','net_income','np_final'], true)) ? 'neg' : ''; };
     ?>
-    <!-- Net Sales — auto-pulled from Branch Summary Report store_gross total -->
-    <div class="is-row">
-      <div class="is-label">
-        Net Sales
-        <span style="font-family:var(--font-m);font-size:.6rem;color:var(--accent);margin-left:8px;
-                     background:rgba(15,123,92,.08);padding:2px 7px;border-radius:10px;border:1px solid rgba(15,123,92,.15)">
-          ↳ Auto from Summary Report
-        </span>
-      </div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input" id="net_sales" data-field="net_sales"
-               value="<?= $netSalesAuto ?>"
-               readonly tabindex="-1"
-               style="background:#f0fdf4;color:var(--accent);font-weight:700;cursor:default;border-color:rgba(15,123,92,.2)">
-        <div class="is-pct" id="pct_net_sales">—</div>
-      </div>
-    </div>
-    <?php foreach ($rows_revenue as [$field, $label, $show_pct, $pct_class]):
-      $isAuto = isset($autoExpenseMap[$field]);
-    ?>
-    <div class="is-row">
-      <div class="is-label"><?= $label ?><?= $isAuto ? $autoBadge : '' ?></div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input<?= $isAuto ? ' is-input-auto' : '' ?>" id="<?=$field?>" data-field="<?=$field?>"
-               value="<?= $isAuto ? ($row ? $v($field) : $autoExpenseVal[$field]) : $v($field) ?>"
-               oninput="recalc()">
-        <?php if ($show_pct): ?>
-        <div class="is-pct <?=$pct_class?>" id="pct_<?=$field?>">—</div>
+      <tr class="<?= $rowClass ?>" data-key="<?= htmlspecialchars($key) ?>" data-zero="<?= $zero ? '1' : '0' ?>" <?= $tip ? 'title="' . htmlspecialchars('Account Titles: ' . $tip) . '"' : '' ?>>
+        <td class="lbl"><?= htmlspecialchars($label) ?>
+          <?php if ($key === 'net_sales'): ?>
+            <span class="fs-tag" id="tag_net_sales"><?= $cur['netSalesTyped'] ? '✎ typed (clear to use Sales Report)' : '↳ Sales Report' ?></span>
+          <?php elseif (in_array($key, IS_OVERRIDE, true)): ?><span class="fs-tag" id="tag_<?= htmlspecialchars($key) ?>"><?= array_key_exists($key, $cur['man']) ? '✎ typed (clear to use Disbursement)' : '↳ Disbursement (type to change)' ?></span>
+          <?php elseif ($key === 'sales_discount'): ?><span class="fs-tag">↳ Sales Report</span>
+          <?php elseif ($key === 'cogs'): ?><?php if ($cur['cogsRows']): ?><span class="fs-tag">↳ Dois COGS</span><?php else: ?><a class="fs-tag fs-warn" href="dois_cogs.php?year=<?= (int)$year ?>&month=<?= (int)$month ?>" title="Enter this month's Beginning and Ending inventory in Dois COGS">⚠ no COGS entered for this month — open Dois COGS</a><?php endif; ?>
+          <?php elseif ($key === 'depreciation' && $cur['depCarried']): ?><span class="fs-tag">same as <?= htmlspecialchars($cur['depCarried']) ?></span>
+          <?php elseif (!empty($cur['cnt'][$key])): ?><span class="fs-tag"><?= (int)$cur['cnt'][$key] ?> entr<?= $cur['cnt'][$key] == 1 ? 'y' : 'ies' ?></span>
+          <?php endif; ?>
+          <?php if ($isTyped): ?><span class="fs-st" id="st_<?= htmlspecialchars($key) ?>"></span><?php endif; ?>
+          <?php if (isset(IS_EXTRA[$key])):
+              $ek = IS_EXTRA[$key];
+              $exShown = array_key_exists($ek, $cur['man']) ? number_format((float)$cur['man'][$ek], 2, '.', ',') : '';
+              $autoTxt = $key === 'transport_fuel' ? 'auto DF, FARE, FUEL ' : 'auto '; ?>
+            <span class="fs-tag" id="auto_<?= htmlspecialchars($key) ?>" title="Amount from the Disbursement Account Titles"><?= $autoTxt ?><?= number_format((float)$cur['L'][$key . '_auto'], 2, '.', ',') ?></span>
+            <span class="di-7">+ other</span>
+            <input class="fs-in fs-in-x" type="text" inputmode="decimal" data-field="<?= htmlspecialchars($ek) ?>" value="<?= $exShown ?>" placeholder="0.00" autocomplete="off" title="Add another amount to this line (saved automatically)">
+            <span class="fs-st" id="st_<?= htmlspecialchars($ek) ?>"></span>
+          <?php endif; ?>
+        </td>
+        <?php if ($compare): ?>
+        <td class="num <?= $negCls($vPrev) ?>"><?= $money($vPrev) ?></td>
+        <td class="pc"><?= $showPct ? $pctOf($vPrev, $prev['L']['net_sales']) : '' ?></td>
         <?php endif; ?>
-      </div>
-    </div>
+        <td class="num cur <?= $negCls($vCur) ?>" id="v_<?= htmlspecialchars($key) ?>">
+          <?php if ($isTyped):
+              $shown = ($key === 'net_sales') ? ($cur['netSalesTyped'] ? $vCur : '') : (array_key_exists($key, $cur['man']) ? $vCur : '');
+              $ph    = ($key === 'net_sales') ? number_format($cur['L']['net_sales_auto'], 2, '.', ',')
+                     : (in_array($key, IS_OVERRIDE, true) ? number_format($cur['L'][$key . '_auto'], 2, '.', ',') : '0.00'); ?>
+            <input class="fs-in" type="text" inputmode="decimal" data-field="<?= htmlspecialchars($key) ?>"
+                   value="<?= $shown === '' ? '' : number_format((float)$shown, 2, '.', ',') ?>" placeholder="<?= $ph ?>" autocomplete="off">
+          <?php else: ?><?= $money($vCur) ?><?php endif; ?>
+        </td>
+        <td class="pc cur" id="p_<?= htmlspecialchars($key) ?>"><?= $showPct ? $pctOf($vCur, $cur['L']['net_sales']) : '' ?></td>
+      </tr>
     <?php endforeach; ?>
+    </tbody>
+  </table>
 
-    <!-- Gross Profit total -->
-    <div class="is-total underline">
-      <div class="is-total-label">Gross Profit</div>
-      <div class="is-total-val" id="tot_gross_profit">0.00</div>
-      <div class="is-total-pct" id="pct_gross_profit" style="color:var(--accent)"></div>
-    </div>
-
-    <!-- Other Income -->
-    <div class="is-row" style="padding-left:28px">
-      <div class="is-label" style="color:var(--subtext2);font-size:.75rem">Other Income – Royalty</div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input" id="other_income_royalty" data-field="other_income_royalty"
-               value="<?=$v('other_income_royalty')?>" oninput="recalc()">
-        <div class="is-pct" id="pct_other_income_royalty">—</div>
-      </div>
-    </div>
-
-    <!-- ── OPERATING EXPENSES ── -->
-    <div class="is-section">Operating Expenses</div>
-
-    <div class="is-subsection">Variable</div>
-    <?php
-    $rows_var = [
-      ['equipment_supplies',    'Equipment and Supplies'],
-      ['depreciation_expense',  'Depreciation Expense'],
-      ['transportation_fuel',   'Transportation and Fuel'],
-      ['lpg',                   'LPG'],
-    ];
-    foreach ($rows_var as [$field, $label]):
-      $isAuto = isset($autoExpenseMap[$field]);
-    ?>
-    <div class="is-row">
-      <div class="is-label"><?= $label ?><?= $isAuto ? $autoBadge : '' ?></div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input<?= $isAuto ? ' is-input-auto' : '' ?>" id="<?=$field?>" data-field="<?=$field?>"
-               value="<?= $isAuto ? ($row ? $v($field) : $autoExpenseVal[$field]) : $v($field) ?>"
-               oninput="recalc()">
-        <div class="is-pct" id="pct_<?=$field?>">—</div>
-      </div>
-    </div>
-    <?php endforeach; ?>
-    <div class="is-total">
-      <div class="is-total-label" style="padding-left:16px">Total Variable</div>
-      <div class="is-total-val" id="tot_variable">0.00</div>
-      <div class="is-total-pct" id="pct_tot_variable" style="color:var(--accent2)"></div>
-    </div>
-
-    <div class="is-subsection">Fixed</div>
-    <?php
-    $rows_fixed = [
-      ['rent',               'Rent'],
-      ['water_electricity',  'Water and Electricity'],
-      ['drinking_water',     'Drinking Water'],
-      ['pest_control_bio',   'Pest Control, Bio Aug.'],
-      ['common_area_charges','Common Area Charges'],
-      ['exhaust_cleaning',   'Exhaust Cleaning'],
-      ['salaries',           'Salaries'],
-    ];
-    foreach ($rows_fixed as [$field, $label]):
-      $isAuto = isset($autoExpenseMap[$field]);
-    ?>
-    <div class="is-row">
-      <div class="is-label"><?= $label ?><?= $isAuto ? $autoBadge : '' ?></div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input<?= $isAuto ? ' is-input-auto' : '' ?>" id="<?=$field?>" data-field="<?=$field?>"
-               value="<?= $isAuto ? ($row ? $v($field) : $autoExpenseVal[$field]) : $v($field) ?>"
-               oninput="recalc()">
-        <div class="is-pct" id="pct_<?=$field?>">—</div>
-      </div>
-    </div>
-    <?php endforeach; ?>
-    <div class="is-total">
-      <div class="is-total-label" style="padding-left:16px">Total Fixed</div>
-      <div class="is-total-val" id="tot_fixed">0.00</div>
-      <div class="is-total-pct" id="pct_tot_fixed" style="color:var(--accent2)"></div>
-    </div>
-
-    <!-- Total Operating Expenses -->
-    <div class="is-total underline" style="background:#fff1f0">
-      <div class="is-total-label" style="color:var(--accent2)">Total Operating Expenses</div>
-      <div class="is-total-val" id="tot_operating" style="color:var(--accent2)">0.00</div>
-      <div class="is-total-pct" id="pct_tot_operating" style="color:var(--accent2)"></div>
-    </div>
-
-    <!-- ── G&A EXPENSES ── -->
-    <div class="is-section">General and Administrative Expenses</div>
-    <?php
-    $rows_ga = [
-      ['office_equipment_supplies', 'Office Equipment & Supplies'],
-      ['philhealth_sss',            'Philhealth, Pag-ibig, SSS Premium'],
-      ['medical_supplies',          'Medical Supplies'],
-      ['agency_fees',               'Agency Fees / Commission'],
-      ['bank_fees',                 'Bank Fees'],
-      ['staff_meal',                'Staff Meal'],
-      ['representation_benefits',   'Representation / Employee Benefits'],
-      ['professional_fees',         'Professional / Administrative Fees'],
-      ['communication',             'Communication'],
-      ['freight_storage',           'Freight Charge & Storage'],
-      ['repairs_maintenance',       'Repairs and Maintenance'],
-      ['sponsorship_marketing',     'Sponsorship and Marketing'],
-      ['taxes_licenses',            'Taxes and Licenses-Others (Est)'],
-      ['system_development',        'System Development'],
-      ['construction_progress',     'Construction and Progress'],
-      ['insurance',                 'Insurance'],
-      ['admin_shares',              'ADMIN Shares'],
-      ['miscellaneous_expense',     'Miscellaneous Expense'],
-    ];
-    foreach ($rows_ga as [$field, $label]):
-      $isAuto = isset($autoExpenseMap[$field]);
-    ?>
-    <div class="is-row">
-      <div class="is-label"><?= $label ?><?= $isAuto ? $autoBadge : '' ?></div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input<?= $isAuto ? ' is-input-auto' : '' ?>" id="<?=$field?>" data-field="<?=$field?>"
-               value="<?= $isAuto ? ($row ? $v($field) : $autoExpenseVal[$field]) : $v($field) ?>"
-               oninput="recalc()">
-        <div class="is-pct" id="pct_<?=$field?>">—</div>
-      </div>
-    </div>
-    <?php endforeach; ?>
-    <div class="is-total underline" style="background:#fff1f0">
-      <div class="is-total-label" style="color:var(--accent2)">Total Administrative Expenses</div>
-      <div class="is-total-val" id="tot_ga" style="color:var(--accent2)">0.00</div>
-      <div class="is-total-pct" id="pct_tot_ga" style="color:var(--accent2)"></div>
-    </div>
-
-    <!-- Total Expenses -->
-    <div class="is-total" style="background:#fff1f0;border-top:2px solid #dc354533">
-      <div class="is-total-label" style="color:var(--accent2);font-size:.8rem">Total Expenses</div>
-      <div class="is-total-val" id="tot_expenses" style="color:var(--accent2);font-size:.95rem">0.00</div>
-      <div class="is-total-pct" id="pct_tot_expenses" style="color:var(--accent2)"></div>
-    </div>
-
-    <!-- Net Income Before Tax -->
-    <div class="is-total" style="background:#f0fdf4;border-top:2px solid var(--accent)">
-      <div class="is-total-label" style="color:var(--accent)">Net Income (Loss) Before Taxes</div>
-      <div class="is-total-val" id="tot_net_before_tax" style="color:var(--accent)">0.00</div>
-      <div class="is-total-pct" id="pct_net_before_tax" style="color:var(--accent)"></div>
-    </div>
-
-    <!-- VAT Payment — auto-pulled from Expenses Ledger VAT total -->
-    <div class="is-row" style="padding-left:28px">
-      <div class="is-label" style="color:var(--subtext2);font-size:.75rem">
-        VAT Payment
-        <span style="font-family:var(--font-m);font-size:.58rem;color:var(--accent);margin-left:8px;
-                     background:rgba(15,123,92,.08);padding:2px 7px;border-radius:10px;border:1px solid rgba(15,123,92,.15)">
-          ↳ Auto from Expenses
-        </span>
-      </div>
-      <div class="is-input-wrap">
-        <input type="number" step="0.01" class="is-input is-input-auto" id="vat_payment" data-field="vat_payment"
-               value="<?= $row ? $v('vat_payment') : $vatAutoFmt ?>"
-               oninput="recalc()"
-               style="background:#f0fdf4;color:var(--accent);font-weight:700;border-color:rgba(15,123,92,.2)">
-        <div class="is-pct" id="pct_vat_payment">—</div>
-      </div>
-    </div>
-
-    <!-- Net Income After Tax -->
-    <div class="is-total is-net">
-      <div class="is-total-label">Net Income After Tax</div>
-      <div class="is-total-val" id="tot_net_after_tax">0.00</div>
-      <div class="is-total-pct" id="pct_net_after_tax" style="color:var(--accent3)"></div>
-    </div>
-
-  </div><!-- /is-body -->
-</div><!-- /is-card -->
-</div><!-- /is-wrap -->
-
-  </div></div>
+  <div class="is-note">
+    <b>Check — <?= htmlspecialchars(ucfirst(strtolower($monthLabel))) ?> disbursement</b> (<?= $basis === 'net' ? 'Net of VAT' : 'Gross' ?>): total entered <b><?= $money($cur['total']) ?></b><br>
+    Purchases going to Cost of Sales (Purchases Non-Vat + Vatable): <b><?= $money($cur['purch']) ?></b> (<?= (int)$cur['purchCnt'] ?> entries) — these are in COGS, not in the expense lines.<br>
+    <?php if ($cur['unmapped']): ?>
+      <span class="bad">Not in the statement (no line for these Account Titles — add them to a line in <code>$FS_LINES</code> or check the title name):</span>
+      <?php foreach ($cur['unmapped'] as $u): ?><br>&nbsp;&nbsp;• <b><?= htmlspecialchars($u[0]) ?></b> <?= $money($u[1]) ?> (<?= (int)$u[2] ?>)<?php endforeach; ?>
+    <?php else: ?>Every other entry of this month is included in a line above. ✓<?php endif; ?>
+    <?php if (!$cur['cogsRows']): ?><br><span class="bad"><b>Cost of Sales is empty</b> — Gross Profit and Net Income are overstated until the month's COGS row (Beginning inventory, Ending inventory, Marketing cost) is saved in Dois COGS.</span><?php endif; ?>
+    <?php if (!array_key_exists('depreciation', $cur['man'])): ?><br><span class="bad"><b>Depreciation Expense is empty</b> — type it once (it carries forward to the next months).</span><?php endif; ?>
+    <br>Net Profit Add Depreciation = Net Income (after Extra Expenses and Owner / Shareholders pull-out) + Depreciation, as in the DOIS sheet.
+  </div>
+</div>
+</div>
 
 <script>
-const STMT_DATE  = <?= json_encode($stmtDate) ?>;
+const FS = {
+  fy: <?= (int)$year ?>, fm: <?= (int)$month ?>,
+  L: <?= json_encode($cur['L'], JSON_UNESCAPED_UNICODE) ?>,
+  auto: <?= json_encode((float)$cur['L']['net_sales_auto']) ?>,
+  XKEYS: <?= json_encode(array_keys(IS_EXTRA_EXP)) ?>,
+  EXTRA: <?= json_encode(IS_EXTRA) ?>, OVERRIDE: <?= json_encode(IS_OVERRIDE) ?>,
+  VAR: <?= json_encode(IS_VAR_KEYS) ?>, FIXED: <?= json_encode(IS_FIXED_KEYS) ?>, ADMIN: <?= json_encode(IS_ADMIN_KEYS) ?>
+};
+const fmtN = n => Math.abs(n) < 0.005 ? '—' : n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const sumK = (L, ks) => ks.reduce((a, k) => a + (+L[k] || 0), 0);
 
-function gv(id) { return parseFloat(document.getElementById(id)?.value) || 0; }
-function fmt(n)  { return n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
-function pct(part, base) {
-  if (!base) return '—';
-  return Math.round(part / base * 100) + '%';
-}
-function setPct(id, part, base, cls) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.textContent = pct(part, base);
-  el.className   = 'is-pct' + (cls ? ' ' + cls : '');
-}
-function setTotal(id, val, pctId, base, cls) {
-  const el = document.getElementById(id);
-  if (el) { el.textContent = fmt(val); if(cls) el.style.color=''; }
-  if (pctId) {
-    const pe = document.getElementById(pctId);
-    if (pe) pe.textContent = base > 0 ? Math.round(val/base*100)+'%' : '—';
-  }
-}
-
-function recalc() {
-  const netSales      = gv('net_sales');
-  const salesDisc     = gv('sales_discount');
-  const cogs          = gv('cost_of_sales');
-  const royalty       = gv('other_income_royalty');
-
-  // ── Revenue ──
-  const grossProfit   = netSales - salesDisc - cogs;
-  setPct('pct_net_sales',      netSales,  netSales, '');
-  setPct('pct_sales_discount', salesDisc, netSales, 'red');
-  setPct('pct_cost_of_sales',  cogs,      netSales, 'red');
-  setTotal('tot_gross_profit', grossProfit, 'pct_gross_profit', netSales);
-
-  // ── Variable Opex ──
-  const varFields = ['equipment_supplies','depreciation_expense','transportation_fuel','lpg'];
-  let varTotal = 0;
-  varFields.forEach(f => {
-    const val = gv(f);
-    varTotal += val;
-    setPct('pct_'+f, val, netSales, 'red');
+function fsRecalc() {
+  const L = FS.L;
+  L.gross_profit = L.net_sales - L.sales_discount - L.cogs;
+  L.var_total = sumK(L, FS.VAR); L.fixed_total = sumK(L, FS.FIXED); L.opex_total = L.var_total + L.fixed_total;
+  L.admin_total = sumK(L, FS.ADMIN); L.total_exp = L.opex_total + L.admin_total;
+  L.nibt = L.gross_profit + L.other_income - L.total_exp; L.niat = L.nibt - L.vat_payment;
+  L.extra_total = FS.XKEYS.reduce(function (a, k) { return a + (+L[k] || 0); }, 0);
+  L.net_after = L.niat - L.extra_total; L.net_income = L.net_after - L.owner_pull - L.share_pull;
+  L.add_dep = L.depreciation; L.np_final = L.net_income + L.add_dep;
+  ['gross_profit','var_total','fixed_total','opex_total','admin_total','total_exp','nibt','niat','net_after','net_income','add_dep','np_final','extra_total'].forEach(function (k) {
+    const c = document.getElementById('v_' + k), p = document.getElementById('p_' + k);
+    if (c) { c.textContent = fmtN(L[k]); c.classList.toggle('neg', L[k] < 0 && ['gross_profit','nibt','niat','net_after','net_income','np_final'].includes(k)); }
+    if (p) p.textContent = (Math.abs(L[k]) < 0.005 || Math.abs(L.net_sales) < 0.005) ? '' : Math.round(L[k] / L.net_sales * 100) + '%';
   });
-  setTotal('tot_variable', varTotal, 'pct_tot_variable', netSales);
-
-  // ── Fixed Opex ──
-  const fixedFields = ['rent','water_electricity','drinking_water','pest_control_bio','common_area_charges','exhaust_cleaning','salaries'];
-  let fixedTotal = 0;
-  fixedFields.forEach(f => {
-    const val = gv(f);
-    fixedTotal += val;
-    setPct('pct_'+f, val, netSales, 'red');
+  // % column of every plain line follows the (possibly new) Net Sales
+  document.querySelectorAll('#fsTable tr[data-key]').forEach(function (tr) {
+    const k = tr.dataset.key; if (k === 'net_sales' || !(k in L)) return;
+    const p = document.getElementById('p_' + k);
+    if (p && !['gross_profit','var_total','fixed_total','opex_total','admin_total','total_exp','nibt','niat','net_after','net_income','add_dep','np_final','extra_total'].includes(k))
+      p.textContent = (Math.abs(L[k]) < 0.005 || Math.abs(L.net_sales) < 0.005) ? '' : Math.round(L[k] / L.net_sales * 100) + '%';
   });
-  setTotal('tot_fixed', fixedTotal, 'pct_tot_fixed', netSales);
-
-  const opexTotal = varTotal + fixedTotal;
-  setTotal('tot_operating', opexTotal, 'pct_tot_operating', netSales);
-
-  // ── G&A ──
-  const gaFields = ['office_equipment_supplies','philhealth_sss','medical_supplies','agency_fees','bank_fees','staff_meal','representation_benefits','professional_fees','communication','freight_storage','repairs_maintenance','sponsorship_marketing','taxes_licenses','system_development','construction_progress','insurance','admin_shares','miscellaneous_expense'];
-  let gaTotal = 0;
-  gaFields.forEach(f => {
-    const val = gv(f);
-    gaTotal += val;
-    setPct('pct_'+f, val, netSales, 'red');
-  });
-  setTotal('tot_ga', gaTotal, 'pct_tot_ga', netSales);
-
-  // ── Totals ──
-  const totalExp     = opexTotal + gaTotal;
-  const netBeforeTax = grossProfit - totalExp + royalty;
-  const vatPayment   = gv('vat_payment');
-  const netAfterTax  = netBeforeTax - vatPayment;
-
-  setTotal('tot_expenses',      totalExp,     'pct_tot_expenses',     netSales);
-  setTotal('tot_net_before_tax',netBeforeTax, 'pct_net_before_tax',   netSales);
-  setPct('pct_vat_payment', vatPayment, netSales, 'red');
-  setTotal('tot_net_after_tax', netAfterTax,  'pct_net_after_tax',    netSales);
-
-  // Color net after tax
-  const el = document.getElementById('tot_net_after_tax');
-  if (el) el.style.color = netAfterTax >= 0 ? 'var(--accent3)' : 'var(--accent2)';
 }
 
-async function saveAll() {
-  const btn = document.querySelector('button[onclick="saveAll()"]');
-  const status = document.getElementById('saveStatus');
-  btn.textContent = '…'; btn.disabled = true;
-
-  const fd = new FormData();
-  fd.append('ajax_save', '1');
-  fd.append('stmt_date', STMT_DATE);
-
-  document.querySelectorAll('.is-input').forEach(el => {
-    fd.append(el.dataset.field, el.value || '0');
-  });
-
-  try {
-    const res  = await fetch('dois_income_statement.php', {method:'POST', body:fd});
-    const data = await res.json();
-    if (data.ok) {
-      status.textContent = '✓ Saved';
-      status.style.color = 'var(--accent)';
-      showToast('✓ Income statement saved', 'success');
-    } else {
-      showToast('❌ ' + data.msg, 'error');
-      status.textContent = '❌ Error';
+// live thousands separators while typing (1,000 / 1,000,000), caret stays in place
+function commaFmt(inp) {
+  const v = inp.value, pos = inp.selectionStart;
+  const left = v.slice(0, pos).replace(/[^0-9.]/g, '').length;
+  let t = v.replace(/[^0-9.\-]/g, '');
+  const neg = t.charAt(0) === '-'; t = t.replace(/-/g, '');
+  const i = t.indexOf('.');
+  let ip = i < 0 ? t : t.slice(0, i), dp = i < 0 ? '' : '.' + t.slice(i + 1).replace(/\./g, '').slice(0, 2);
+  ip = ip.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const out = (neg ? '-' : '') + ip + dp;
+  if (out === v) return;
+  inp.value = out;
+  let c = 0, np = out.length;
+  for (let k = 0; k < out.length; k++) { if (c === left) { np = k; break; } if (/[0-9.]/.test(out[k])) c++; }
+  if (c === left && np === out.length) np = out.length;
+  try { inp.setSelectionRange(np, np); } catch (e) {}
+}
+const fsTimers = {};
+document.querySelectorAll('input.fs-in').forEach(function (inp) {
+  inp.addEventListener('input', function () {
+    commaFmt(inp);
+    const f = inp.dataset.field, raw = inp.value.trim().replace(/,/g, '');
+    const n = parseFloat(raw.replace(/[^0-9.\-]/g, ''));
+    if (f === 'net_sales') FS.L.net_sales = raw === '' ? FS.auto : (isNaN(n) ? 0 : n);
+    else if (FS.OVERRIDE.includes(f)) FS.L[f] = raw === '' ? (+FS.L[f + '_auto'] || 0) : (isNaN(n) ? 0 : n);   // empty = Disbursement amount
+    else FS.L[f] = raw === '' ? 0 : (isNaN(n) ? 0 : n);
+    const lineKey = Object.keys(FS.EXTRA).find(function (k) { return FS.EXTRA[k] === f; });
+    if (lineKey) {   // line total = automatic amount + this typed amount
+      FS.L[lineKey] = (+FS.L[lineKey + '_auto'] || 0) + (+FS.L[f] || 0);
+      const tc = document.getElementById('v_' + lineKey); if (tc) tc.textContent = fmtN(FS.L[lineKey]);
     }
-  } catch(e) {
-    showToast('❌ Network error', 'error');
-  }
-  btn.textContent = '💾 Save'; btn.disabled = false;
-  setTimeout(() => { status.textContent = ''; }, 4000);
+    fsRecalc();
+    const st = document.getElementById('st_' + f); if (st) st.textContent = 'typing…';
+    clearTimeout(fsTimers[f]);
+    fsTimers[f] = setTimeout(function () { fsSave(f, raw, st); }, 600);
+  });
+  inp.addEventListener('blur', function () {
+    const n = parseFloat(inp.value.replace(/[^0-9.\-]/g, ''));
+    if (inp.value.trim() !== '' && !isNaN(n)) inp.value = n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  });
+});
+async function fsSave(field, raw, st) {
+  const fd = new FormData(); fd.append('ajax_manual', '1'); fd.append('field', field); fd.append('fy', FS.fy); fd.append('fm', FS.fm); fd.append('amount', raw);
+  try {
+    const r = await (await fetch('dois_income_statement.php', {method: 'POST', body: fd})).json();
+    if (st) st.textContent = r.ok ? '✓ saved' : '✗ ' + (r.msg || 'not saved');
+    if (FS.OVERRIDE.includes(field)) { const t = document.getElementById('tag_' + field); if (t) t.textContent = raw === '' ? '↳ Disbursement (type to change)' : '✎ typed (clear to use Disbursement)'; }
+    if (field === 'net_sales') { const t = document.getElementById('tag_net_sales'); if (t) t.textContent = raw === '' ? '↳ Sales Report' : '✎ typed (clear to use Sales Report)'; }
+  } catch (e) { if (st) st.textContent = '✗ network error'; }
 }
 
-function showToast(msg, type) {
-  const t = document.createElement('div');
-  t.className = 'flash flash-'+(type||'success')+' toast';
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+function toggleZero() {
+  const hide = document.getElementById('hideZero').checked;
+  document.querySelectorAll('#fsTable tr[data-zero="1"]').forEach(function (r) { r.style.display = hide ? 'none' : ''; });
+  try { sessionStorage.setItem('hIsAcctHideZero', hide ? '1' : '0'); } catch (e) {}
 }
-
-document.addEventListener('DOMContentLoaded', recalc);
+(function () {
+  try { if (sessionStorage.getItem('hIsAcctHideZero') === '1') { document.getElementById('hideZero').checked = true; toggleZero(); } } catch (e) {}
+})();
 </script>
+
+</div></div>
 <script src="../assets/js/keynav.js"></script>
 </body>
 </html>

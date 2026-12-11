@@ -4806,42 +4806,42 @@ body:where(.page-stella_sales_report).xl-dragging * { user-select:none !importan
  *  Moved here from the inline <style> block of the page.
  *  Selectors are scoped with :where() so specificity is unchanged.
  * ============================================================ */
-:where(body.sp-stella_income_statement_acct) .is-wrap { max-width: 760px; margin: 0 auto; }
-:where(body.sp-stella_income_statement_acct) .is-wrap.compare { max-width: 980px; }
-:where(body.sp-stella_income_statement_acct) .is-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 20px; }
-:where(body.sp-stella_income_statement_acct) .is-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
-:where(body.sp-stella_income_statement_acct) .fs-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-:where(body.sp-stella_income_statement_acct) .fs-table th, :where(body.sp-stella_income_statement_acct) .fs-table td { padding: 0 10px; border-bottom: 1px solid #f1f3f6; height: 30px; }
-:where(body.sp-stella_income_statement_acct) .fs-title { background: #7a1313; color: #fff; padding: 14px 22px; }
-:where(body.sp-stella_income_statement_acct) .fs-title b { font-size: 1.02rem; letter-spacing: .01em; }
-:where(body.sp-stella_income_statement_acct) .fs-title span { display: block; font-family: var(--font-m); font-size: .66rem; color: rgba(255,255,255,.7); margin-top: 3px; }
-:where(body.sp-stella_income_statement_acct) .fs-table thead th { background: #fbeaea; color: #7a1313; font-family: var(--font-m); font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; height: 36px; text-align: right; border-bottom: 2px solid #e9c2c2; }
-:where(body.sp-stella_income_statement_acct) .fs-table thead th:first-child { text-align: left; }
-:where(body.sp-stella_income_statement_acct) .fs-table thead th.cur { background: #7a1313; color: #fff; }
-:where(body.sp-stella_income_statement_acct) .fs-table td.lbl { color: #0b0f19; font-weight: 600; text-align: left; }
-:where(body.sp-stella_income_statement_acct) .fs-table td.num { color: #0b0f19; font-weight: 600; }
-:where(body.sp-stella_income_statement_acct) .fs-table td.num { text-align: right; font-family: var(--font-m); font-size: .79rem; white-space: nowrap; min-width: 118px; }
-:where(body.sp-stella_income_statement_acct) .fs-table td.pc { text-align: right; font-family: var(--font-m); font-size: .68rem; color: #374151; width: 46px; border-right: 1px solid #f1f3f6; }
-:where(body.sp-stella_income_statement_acct) .fs-table td.cur { background: #fffafa; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.line td.lbl { padding-left: 26px; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.sub td.lbl { padding-left: 90px; font-weight: 700; color: var(--subtext2); font-size: .74rem; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.sub td.num { font-weight: 700; border-top: 1px solid var(--border2); }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.sec td { background: #f3f4f6; font-weight: 800; font-family: var(--font-m); font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: var(--subtext2); height: 28px; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.sec2 td { font-weight: 700; color: var(--subtext2); padding-left: 26px; height: 24px; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.total td { font-weight: 800; background: #fafbfc; border-top: 1px solid var(--border2); }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.grand td { font-weight: 800; background: #f6f7f9; border-top: 2px solid var(--border2); }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.final td { font-weight: 800; background: #fff6e0; border-top: 2px solid var(--accent3); color: #8a5300; }
-:where(body.sp-stella_income_statement_acct) .fs-table tr.zero.line td { color: #4b5563; }
-:where(body.sp-stella_income_statement_acct) .fs-table .neg { color: var(--accent2) !important; }
-:where(body.sp-stella_income_statement_acct) .fs-table input.fs-in { width: 118px; text-align: right; font-family: var(--font-m); font-size: .82rem; font-weight: 700; color: #0b0f19; padding: 4px 8px; border: 2px solid #0284c7; border-radius: 6px; background: #fff;
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-wrap { max-width: 760px; margin: 0 auto; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-wrap.compare { max-width: 980px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 20px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table th, :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td { padding: 0 10px; border-bottom: 1px solid #f1f3f6; height: 30px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-title { background: #7a1313; color: #fff; padding: 14px 22px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-title b { font-size: 1.02rem; letter-spacing: .01em; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-title span { display: block; font-family: var(--font-m); font-size: .66rem; color: rgba(255,255,255,.7); margin-top: 3px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table thead th { background: #fbeaea; color: #7a1313; font-family: var(--font-m); font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; height: 36px; text-align: right; border-bottom: 2px solid #e9c2c2; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table thead th:first-child { text-align: left; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table thead th.cur { background: #7a1313; color: #fff; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td.lbl { color: #0b0f19; font-weight: 600; text-align: left; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td.num { color: #0b0f19; font-weight: 600; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td.num { text-align: right; font-family: var(--font-m); font-size: .79rem; white-space: nowrap; min-width: 118px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td.pc { text-align: right; font-family: var(--font-m); font-size: .68rem; color: #374151; width: 46px; border-right: 1px solid #f1f3f6; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table td.cur { background: #fffafa; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.line td.lbl { padding-left: 26px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.sub td.lbl { padding-left: 90px; font-weight: 700; color: var(--subtext2); font-size: .74rem; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.sub td.num { font-weight: 700; border-top: 1px solid var(--border2); }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.sec td { background: #f3f4f6; font-weight: 800; font-family: var(--font-m); font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: var(--subtext2); height: 28px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.sec2 td { font-weight: 700; color: var(--subtext2); padding-left: 26px; height: 24px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.total td { font-weight: 800; background: #fafbfc; border-top: 1px solid var(--border2); }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.grand td { font-weight: 800; background: #f6f7f9; border-top: 2px solid var(--border2); }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.final td { font-weight: 800; background: #fff6e0; border-top: 2px solid var(--accent3); color: #8a5300; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table tr.zero.line td { color: #4b5563; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table .neg { color: var(--accent2) !important; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table input.fs-in { width: 118px; text-align: right; font-family: var(--font-m); font-size: .82rem; font-weight: 700; color: #0b0f19; padding: 4px 8px; border: 2px solid #0284c7; border-radius: 6px; background: #fff;
   box-shadow: 0 0 0 3px rgba(2,132,199,.35), 0 0 10px 1px rgba(2,132,199,.45); }
-:where(body.sp-stella_income_statement_acct) .fs-table input.fs-in:focus { outline: none; border-color: #0369a1; box-shadow: 0 0 0 4px rgba(2,132,199,.6), 0 0 16px 3px rgba(2,132,199,.6); }
-:where(body.sp-stella_income_statement_acct) .fs-tag { font-family: var(--font-m); font-size: .58rem; color: var(--accent); margin-left: 8px; background: rgba(15,123,92,.08); padding: 2px 7px; border-radius: 10px; border: 1px solid rgba(15,123,92,.15); white-space: nowrap; }
-:where(body.sp-stella_income_statement_acct) .fs-st { font-family: var(--font-m); font-size: .62rem; color: var(--subtext); margin-left: 6px; }
-:where(body.sp-stella_income_statement_acct) .is-note { font-family: var(--font-m); font-size: .68rem; color: var(--subtext); line-height: 1.7; padding: 12px 22px; border-top: 1px solid var(--border); background: #fcfcfd; }
-:where(body.sp-stella_income_statement_acct) .is-note b { color: var(--text); }
-:where(body.sp-stella_income_statement_acct) .is-note .bad { color: var(--accent2); }
-@media print { :where(body.sp-stella_income_statement_acct) .is-controls, :where(body.sp-stella_income_statement_acct) .sidebar, :where(body.sp-stella_income_statement_acct) aside, :where(body.sp-stella_income_statement_acct) .fs-tag, :where(body.sp-stella_income_statement_acct) .fs-st { display: none !important; } :where(body.sp-stella_income_statement_acct) .fs-table input.fs-in { border: 0; box-shadow: none; } }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table input.fs-in:focus { outline: none; border-color: #0369a1; box-shadow: 0 0 0 4px rgba(2,132,199,.6), 0 0 16px 3px rgba(2,132,199,.6); }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-tag { font-family: var(--font-m); font-size: .58rem; color: var(--accent); margin-left: 8px; background: rgba(15,123,92,.08); padding: 2px 7px; border-radius: 10px; border: 1px solid rgba(15,123,92,.15); white-space: nowrap; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-st { font-family: var(--font-m); font-size: .62rem; color: var(--subtext); margin-left: 6px; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-note { font-family: var(--font-m); font-size: .68rem; color: var(--subtext); line-height: 1.7; padding: 12px 22px; border-top: 1px solid var(--border); background: #fcfcfd; }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-note b { color: var(--text); }
+:where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-note .bad { color: var(--accent2); }
+@media print { :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .is-controls, :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .sidebar, :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) aside, :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-tag, :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-st { display: none !important; } :where(body.sp-stella_income_statement_acct, body.sp-dois_income_statement) .fs-table input.fs-in { border: 0; box-shadow: none; } }
 
 /* ============================================================
  *  summary_report.php (Stella Summary Report)   (body.sp-summary)
@@ -5389,6 +5389,23 @@ body.sp-dois_cogs .form-control:focus { border-color: #ea580c; }
 body.sp-dois_cogs .commi-head, body.sp-dois_cogs .dc-3 { background: #9a3412 !important; }
 body.sp-dois_cogs .commi-tbl td.ro.stella { color: #7c2d12; background: #ffedd5; }
 body.sp-dois_cogs_monitoring .section-title span { color: #ea580c; }
+/* ═══ Dois Income Statement: orange (Dois colour) + page-specific bits ═══ */
+:where(body.sp-dois_income_statement) .di-1 { display:flex !important;gap:10px !important;align-items:center !important;flex-wrap:wrap !important; }
+:where(body.sp-dois_income_statement) .di-2 { max-width:150px !important; }
+:where(body.sp-dois_income_statement) .di-3 { max-width:100px !important; }
+:where(body.sp-dois_income_statement) .di-4 { max-width:170px !important; }
+:where(body.sp-dois_income_statement) .di-5 { font-family:var(--font-m) !important;font-size:.72rem !important;color:var(--subtext) !important;display:flex !important;align-items:center !important;gap:6px !important;cursor:pointer !important; }
+:where(body.sp-dois_income_statement) .di-6 { width:46px !important; }
+:where(body.sp-dois_income_statement) .di-7 { font-family:var(--font-m) !important;font-size:.72rem !important;color:var(--subtext) !important; }
+body.sp-dois_income_statement .is-wrap { max-width: 900px; }
+body.sp-dois_income_statement .is-wrap.compare { max-width: 1100px; }
+body.sp-dois_income_statement .fs-title { background: #9a3412; }
+body.sp-dois_income_statement .fs-table thead th { background: #ffedd5; color: #9a3412; }
+body.sp-dois_income_statement .fs-table thead th.cur { background: #9a3412; color: #fff; }
+body.sp-dois_income_statement .fs-tag { background: rgba(234, 88, 12, .10); color: #c2410c; }
+body.sp-dois_income_statement .fs-tag.fs-warn { background: #fff1f2; color: #be123c; border-color: #fecdd3; text-decoration: none; }
+body.sp-dois_income_statement .fs-table input.fs-in.fs-in-x { width: 110px; }
+body.sp-dois_income_statement .fs-table tr.final td { background: #ffedd5; border-top-color: #ea580c; color: #7c2d12; }
 
 /* end-of-file marker: pages check this to know the whole stylesheet loaded */
 :root { --css-ok: 1; }
