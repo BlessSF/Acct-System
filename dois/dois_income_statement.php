@@ -346,7 +346,7 @@ include '../layout.php';
     <span>Dois Branch · expenses from Dois Disbursement by Account Title · shown as <?= $basis === 'net' ? 'Net of VAT' : 'Gross (incl. VAT)' ?></span>
   </div>
 
-  <table class="fs-table" id="fsTable">
+  <table class="fs-table" data-keynav-hinted="1" id="fsTable">
     <thead>
       <tr>
         <th></th>
