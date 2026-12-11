@@ -531,6 +531,7 @@ if ($isManagerView && $viewBranch === '') {
 }
 include 'layout.php';
 ?>
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/assets/css/style.css') ?: time() ?>">
 
 <div class="section-header">
   <div>
