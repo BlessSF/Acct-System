@@ -29,7 +29,7 @@ $month = (int)($_GET['month'] ?? date('n'));
 if ($year  < 2000 || $year  > 2100) $year  = (int)date('Y');
 if ($month < 1    || $month > 12)   $month = (int)date('n');
 $basis   = (($_GET['basis'] ?? 'gross') === 'net') ? 'net' : 'gross';      // gross = what the DOIS sheet uses
-$compare = !isset($_GET['year']) ? true : (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
+$compare = (($_GET['compare'] ?? '') === '1');   // show the previous month beside it
 $prevY = $month === 1 ? $year - 1 : $year;
 $prevM = $month === 1 ? 12 : $month - 1;
 
@@ -328,9 +328,7 @@ include '../layout.php';
       <option value="gross" <?= $basis === 'gross' ? 'selected' : '' ?>>Amount: Gross</option>
       <option value="net"   <?= $basis === 'net'   ? 'selected' : '' ?>>Amount: Net of VAT</option>
     </select>
-    <label class="di-5">
-      <input type="checkbox" name="compare" value="1" <?= $compare ? 'checked' : '' ?> onchange="this.form.submit()"> Show previous month
-    </label>
+    <input type="hidden" name="compare" value="<?= $compare ? '1' : '0' ?>">
   </form>
   <label class="di-5">
     <input type="checkbox" id="hideZero" onchange="toggleZero()"> Hide zero lines
@@ -338,6 +336,7 @@ include '../layout.php';
   <a href="dois_acc_title.php" class="btn btn-ghost">⚙ Account Titles</a>
   <a href="dois_disbursement.php?month=<?= sprintf('%04d-%02d', $year, $month) ?>" class="btn btn-ghost">🧾 Disbursement</a>
   <button type="button" class="btn btn-ghost" onclick="window.print()">🖨 Print</button>
+  <a href="?year=<?= $year ?>&month=<?= $month ?>&basis=<?= $basis ?>&compare=<?= $compare ? '0' : '1' ?>" class="btn btn-ghost"><?= $compare ? '✕ Hide previous month' : '◧ Show previous month' ?></a>
 </div>
 
 <div class="is-wrap<?= $compare ? ' compare' : '' ?>">
