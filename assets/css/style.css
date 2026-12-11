@@ -5408,4 +5408,21 @@ body.sp-dois_income_statement .fs-table input.fs-in.fs-in-x { width: 110px; }
 body.sp-dois_income_statement .fs-table tr.final td { background: #ffedd5; border-top-color: #ea580c; color: #7c2d12; }
 
 /* end-of-file marker: pages check this to know the whole stylesheet loaded */
+
+/* Dois Income Statement: dropdown design */
+:where(body.sp-dois_income_statement) .is-controls select.form-control {
+  -webkit-appearance: none !important; -moz-appearance: none !important; appearance: none !important;
+  height: 40px !important; padding: 0 36px 0 14px !important; border-radius: 10px !important;
+  border: 1.5px solid #fed7aa !important; background-color: #fff !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23ea580c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 13px center !important; background-size: 12px 8px !important;
+  font-family: var(--font-m) !important; font-size: .82rem !important; font-weight: 600 !important; color: #7c2d12 !important;
+  box-shadow: 0 1px 2px rgba(124,45,18,.07) !important; cursor: pointer !important; transition: border-color .15s, box-shadow .15s, background-color .15s !important;
+}
+:where(body.sp-dois_income_statement) .is-controls select.form-control:hover { border-color: #fb923c !important; background-color: #fff7ed !important; }
+:where(body.sp-dois_income_statement) .is-controls select.form-control:focus { outline: none !important; border-color: #ea580c !important; box-shadow: 0 0 0 3px rgba(234,88,12,.18) !important; }
+:where(body.sp-dois_income_statement) .is-controls select.form-control option { color: #1f2937; font-weight: 500; background: #fff; }
+:where(body.sp-dois_income_statement) .is-controls select.di-2 { min-width: 140px !important; }
+:where(body.sp-dois_income_statement) .is-controls select.di-3 { min-width: 96px !important; }
+:where(body.sp-dois_income_statement) .is-controls select.di-4 { min-width: 190px !important; max-width: 220px !important; }
+
 :root { --css-ok: 1; }
