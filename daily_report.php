@@ -529,8 +529,10 @@ if ($isManagerView && $viewBranch === '') {
     $pageTitle  = 'Daily Report';
     $activePage = 'daily';
 }
+$drAccent = ($viewBranch !== '') ? branchAccentColor($viewBranch) : '#334155';   // page accent follows the branch colour
 include 'layout.php';
 ?>
+<style>:root { --dr-a: <?= htmlspecialchars($drAccent, ENT_QUOTES) ?>; }</style>
 <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/assets/css/style.css') ?: time() ?>">
 
 <div class="section-header">

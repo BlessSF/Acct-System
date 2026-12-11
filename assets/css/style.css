@@ -5425,45 +5425,48 @@ body.sp-dois_income_statement .fs-table tr.final td { background: #ffedd5; borde
 :where(body.sp-dois_income_statement) .is-controls select.di-3 { min-width: 96px !important; }
 :where(body.sp-dois_income_statement) .is-controls select.di-4 { min-width: 190px !important; max-width: 220px !important; }
 
-/* Daily Report (all branches): clean neutral design, no colour coding */
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .section-title span { color: inherit; }
+/* Daily Report: one accent per branch (colour comes from lib/branch_colors.php through --dr-a) */
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .section-title span { color: var(--dr-a, #0f7b5c); }
 body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-row-label { font-weight: 700; letter-spacing: .09em; margin-bottom: 10px; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card { background: #fff !important; border: 1px solid var(--border) !important; border-top: 1px solid var(--border) !important; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(17,24,39,.04); transition: border-color .15s, box-shadow .15s, background .15s; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card:hover { border-color: #9ca3af !important; box-shadow: 0 3px 10px rgba(17,24,39,.08); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card-val { color: var(--text) !important; font-size: .9rem; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-dot { background: #cbd5e1 !important; box-shadow: none; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-check { color: #fff !important; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card.active { background: #111827 !important; border-color: #111827 !important; box-shadow: 0 4px 14px rgba(17,24,39,.22); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card.active .vb-card-val { color: #fff !important; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card.active .vb-card-hint { color: rgba(255,255,255,.62); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card.active .vb-dot { background: #fff !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card { border-radius: 12px; border: 1px solid var(--border); border-top-width: 4px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(17,24,39,.05); transition: transform .15s, box-shadow .15s; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(17,24,39,.10); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-card.active { box-shadow: 0 6px 18px rgba(17,24,39,.12); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .vb-dot { box-shadow: none; }
 
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="padding:5px 13px"] { border-radius: 8px !important; color: #4b5563 !important; font-weight: 600; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="padding:5px 13px"]:hover { background: #f3f4f6; color: #111827 !important; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="#031a12"] { background: #111827 !important; color: #fff !important; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) select.form-control[style*="rgba(34,211,165"] { background: #fff !important; border: 1px solid var(--border) !important; color: var(--text) !important; border-radius: 8px; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .card[style*="rgba(34,211,165,.05)"] { background: #f9fafb !important; border: 1px solid var(--border) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="padding:5px 13px"] { border-radius: 8px !important; font-weight: 600; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="padding:5px 13px"]:hover { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 12%, #fff); color: var(--dr-a, #0f7b5c) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) a[style*="#031a12"] { background: var(--dr-a, #0f7b5c) !important; color: #fff !important; box-shadow: 0 3px 8px color-mix(in srgb, var(--dr-a, #0f7b5c) 35%, transparent); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) select.form-control[style*="rgba(34,211,165"] { background: #fff !important; border: 1.5px solid color-mix(in srgb, var(--dr-a, #0f7b5c) 45%, #fff) !important; color: var(--dr-a, #0f7b5c) !important; border-radius: 8px; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .card[style*="rgba(34,211,165,.05)"] { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 8%, #fff) !important; border: 1px solid color-mix(in srgb, var(--dr-a, #0f7b5c) 30%, #fff) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .card[style*="rgba(34,211,165,.05)"] [style*="color:var(--accent)"] { color: var(--dr-a, #0f7b5c) !important; }
 
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card { border-radius: 14px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(17,24,39,.05); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card > div[style*="background:var(--surf2);border-bottom:1px solid var(--border)"] { background: #fff !important; padding: 16px 22px !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card { border-radius: 14px; border: 1px solid var(--border); border-top: 4px solid var(--dr-a, #0f7b5c); box-shadow: 0 2px 8px rgba(17,24,39,.06); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card > div[style*="background:var(--surf2);border-bottom:1px solid var(--border)"] { background: linear-gradient(180deg, color-mix(in srgb, var(--dr-a, #0f7b5c) 9%, #fff), #fff) !important; padding: 16px 22px !important; border-bottom: 1px solid color-mix(in srgb, var(--dr-a, #0f7b5c) 22%, #fff) !important; }
 body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card > div[style*="background:var(--surf2);border-bottom:1px solid var(--border)"] > div:first-child > div { font-size: 1.05rem !important; font-weight: 800 !important; letter-spacing: -.01em; white-space: nowrap; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) span[style*="background:rgba(34,211,165,.12)"] { background: #f3f4f6 !important; color: #374151 !important; border-color: #e5e7eb !important; font-weight: 600; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) span[style*="background:rgba(248,113,113,.12)"] { background: #fff !important; color: #111827 !important; border-color: #111827 !important; font-weight: 700; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="grid-template-columns:repeat(5,1fr)"] { background: #fafafa; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) #reportsListContainer .card > div[style*="background:var(--surf2);border-bottom:1px solid var(--border)"] > div:first-child > span { background: var(--dr-a, #0f7b5c) !important; color: #fff !important; border-color: var(--dr-a, #0f7b5c) !important; font-weight: 700; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) span[style*="background:rgba(34,211,165,.12)"] { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 12%, #fff) !important; color: var(--dr-a, #0f7b5c) !important; border-color: color-mix(in srgb, var(--dr-a, #0f7b5c) 35%, #fff) !important; font-weight: 700; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) span[style*="background:rgba(248,113,113,.12)"] { background: #fff !important; color: #b91c1c !important; border-color: #fca5a5 !important; font-weight: 700; }
 body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="grid-template-columns:repeat(5,1fr)"] > div > div:nth-child(2) { color: var(--text) !important; font-size: clamp(.84rem, 1.02vw, 1.05rem) !important; font-weight: 800 !important; letter-spacing: -.02em; white-space: nowrap; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="background:rgba(34,211,165,.03)"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="background:rgba(248,113,113,.03)"] { background: transparent !important; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--accent"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--blue)"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:#b7791f"] { color: var(--text) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="grid-template-columns:repeat(5,1fr)"] > div:last-child { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 7%, #fff) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="grid-template-columns:repeat(5,1fr)"] > div:last-child > div:nth-child(2) { color: var(--dr-a, #0f7b5c) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="background:rgba(248,113,113,.03)"] { background: #fef2f2 !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) div[style*="grid-template-columns:1fr 1fr 1fr 1fr"] > div:last-child { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 6%, #fff) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--accent2)"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--accent3)"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--blue)"], body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:#b7791f"] { color: var(--text) !important; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) [style*="color:var(--accent)"] { color: var(--dr-a, #0f7b5c) !important; }
 
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-side { border-radius: 14px; box-shadow: 0 1px 3px rgba(17,24,39,.05); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-tab.on { color: #111827; border-bottom-color: #111827; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-in:focus { outline: none; border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.08); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-ro.auto { background: var(--surf2); }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-badge.ok, body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-badge.bad { background: #f3f4f6; color: #374151; border-color: #e5e7eb; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-badge.bad { background: #fff; color: #111827; border-color: #111827; font-weight: 700; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-g em[data-o$="P"] { background: #374151; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-gp { background: #f3f4f6; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-pl { background: #e5e7eb; border-top: 2px solid #9ca3af; }
-body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { background: #111827; border-color: #111827; color: #fff; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-side { border-radius: 14px; border-top: 4px solid var(--dr-a, #0f7b5c); box-shadow: 0 2px 8px rgba(17,24,39,.06); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-tabs { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 9%, #fff); border-bottom: 1px solid color-mix(in srgb, var(--dr-a, #0f7b5c) 22%, #fff); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-tab.on { color: var(--dr-a, #0f7b5c); border-bottom-color: var(--dr-a, #0f7b5c); background: #fff; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-in:focus { outline: none; border-color: var(--dr-a, #0f7b5c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dr-a, #0f7b5c) 18%, transparent); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-ro.auto { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 10%, #fff); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-badge.ok { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 12%, #fff); color: var(--dr-a, #0f7b5c); border-color: color-mix(in srgb, var(--dr-a, #0f7b5c) 35%, #fff); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-badge.bad { background: #fff; color: #b91c1c; border-color: #fca5a5; }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-g em[data-o$="P"] { background: var(--dr-a, #0f7b5c); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-tot { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 5%, #fff); border-top-color: color-mix(in srgb, var(--dr-a, #0f7b5c) 20%, #fff); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-gp { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 14%, #fff); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-pl { background: color-mix(in srgb, var(--dr-a, #0f7b5c) 22%, #fff); border-top: 2px solid var(--dr-a, #0f7b5c); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-pl > span:first-child { color: var(--dr-a, #0f7b5c); }
+body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { background: var(--dr-a, #0f7b5c); border-color: var(--dr-a, #0f7b5c); color: #fff; }
 
 :root { --css-ok: 1; }
