@@ -227,8 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $vals['pcf_expenses']       = $secSums['expenses'] ?? 0;
         // Gift Card mirrors the Excel exactly: the summary's "Gift Card" row
         // is fed by the GC SPONSORSHIP detail table's total (not GC Sold).
-        $vals['gift_card']          = $secSums['gc_sponsorship'] ?? 0;
-        $advancePay                 = $secSums['advance_payment'] ?? 0;   // Summary "Advanced Payment" row = ADVANCE PAYMENT box total (deducted from Net Sales)
+        $vals['gift_card']          = $secSums['gc_sold'] ?? 0;   // Gift Card = GC SOLD box total
 
         // Bar Sales gets its own Summary row (matching the Excel's Bar Sales
         // row) — sums all of its amount columns (cash+card). Advance Deposit
@@ -244,9 +243,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
         $vals['total_swipe'] = $vals['deposit_swipe_card'] + $vals['late_payment_card'] + $vals['maya_swipe'];
 
         // Z READING GROSS (auto, mirrors Excel C8): DINE IN total + Marketing
-        // Pullout + Grab + Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+        // Pullout + Grab + Gift Card (GC Sold) + Bar Sales + Carwash Sales.
+        // + Advance Payment (the ADVANCE PAYMENT box total).
         $vals['z_reading_gross'] = $dineInTotal + $vals['marketing_pull_out'] + $vals['grab_sales']
-                                  + $vals['gift_card'] + $vals['bar_sales'] + $vals['carwash_sales'];
+                                  + $vals['gift_card'] + $vals['bar_sales'] + $vals['carwash_sales']
+                                  + ($secSums['advance_payment'] ?? 0);   // (GC Sold is already in via Gift Card)
 
         // GROSS SALES (mirrors Excel C6): Marketing Pullout is added inside
         // Z Reading Gross above and subtracted again here — it cancels out
@@ -263,8 +264,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
                   - $vals['unpaid_med_credit']
                   - $vals['grab_sales']
                   - $vals['gcash']
-                  - $vals['gift_card']
-                  - $advancePay
+                  + $vals['gift_card']      // Excel: =C7-D13-C14-C15-C16+C17-C20-C21-C22-C19  (Gift Card is ADDED)
+                  - ($secSums['advance_payment'] ?? 0)   // Advanced Payment (Excel: ...-C18) — deducted from Net Sales
                   - $vals['bank_transfer_cheque']
                   - $vals['pcf_expenses']
                   - $vals['other_expenses']
@@ -515,8 +516,7 @@ $gcashCalc         = $diSum('palawan_pay');
 $grabCalc          = $secSum('grab');
 $marketingCalc     = $secSum('marketing_pullout');
 $pcfCalc           = $secSum('expenses');
-$giftCardCalc      = $secSum('gc_sponsorship'); // Excel's "Gift Card" row is fed by GC Sponsorship
-$advancePayCalc    = $secSum('advance_payment'); // Excel's "Advanced Payment" row is fed by the ADVANCE PAYMENT box
+$giftCardCalc      = $secSum('gc_sold');        // "Gift Card" row is fed by the GC SOLD box
 
 // Fetch Advance Deposit / Bar Sales rows
 $extraStmt = $pdo->prepare("SELECT * FROM h_extra_sales_rows WHERE store_name='H' AND report_date=? ORDER BY section, sort_order ASC");
@@ -536,9 +536,10 @@ $barCalc = $extraSecTotal('bar_sales');
 
 // Z READING GROSS (auto, mirrors Excel C8): DINE IN total (Cash+Palawan
 // Pay+Card/Swipe/QR+Unpaid/Credit Amount) + Marketing Pullout + Grab +
-// Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+// Gift Card (GC Sold) + Bar Sales + Carwash Sales.
 $dineInTotalCalc = $cashCalc + $gcashCalc + $cardCalc + $unpaidMedCalc;
-$zReadingGrossCalc = $dineInTotalCalc + $marketingCalc + $grabCalc + $giftCardCalc + $barCalc + $v('carwash_sales');
+$advancePayCalc    = $secSum('advance_payment');   // ADVANCE PAYMENT box total — also part of Z Reading Gross
+$zReadingGrossCalc = $dineInTotalCalc + $marketingCalc + $grabCalc + $giftCardCalc + $barCalc + $v('carwash_sales') + $advancePayCalc;
 
 // GROSS SALES (mirrors Excel C6) — Marketing Pullout is added inside Z
 // Reading Gross above and subtracted again here, cancelling out exactly
@@ -780,6 +781,30 @@ body.page-h_sales_report.sr2 #replenRow { display:none !important; }
 /* entry boxes laid out in rows of 4 like the Excel listing (2 per row on smaller screens) */
 body.page-h_sales_report.sr2 .sub-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
 @media (min-width:1750px) { body.page-h_sales_report.sr2 .sub-grid { grid-template-columns:repeat(4,minmax(0,1fr)) !important; } }
+/* Excel arrangement: 5 across on wide screens (Marketing | Grab | Expenses | Late | Advance Deposit), 2nd row Advance Payment | GC Sponsorship | GC Sold */
+body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(2,minmax(0,1fr)) !important; align-items:start; }
+body.page-h_sales_report.sr2 .sub-grid.sr2-xl .extra-section-col { margin:0 !important; min-width:0; }
+@media (min-width:1150px) { body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(3,minmax(0,1fr)) !important; } }
+@media (min-width:1700px) {
+  body.page-h_sales_report.sr2 .sub-grid.sr2-xl { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.55fr) !important; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=marketing_pullout] { grid-column:1; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=grab]              { grid-column:2; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=expenses]          { grid-column:3; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=late_payment]      { grid-column:4; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .extra-section-col[data-xsec=advance_deposit] { grid-column:5; grid-row:1; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=advance_payment]   { grid-column:1; grid-row:2; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sponsorship]    { grid-column:2; grid-row:2; }
+  body.page-h_sales_report.sr2 .sr2-xl .sub-col[data-section=gc_sold]           { grid-column:3; grid-row:2; }
+}
+/* ── 5 boxes side by side: Name | Amount | ✕ always stay on ONE line (compact, never wrapped underneath) ── */
+body.page-h_sales_report.sr2 .sr2-xl .sub-rows { padding:2px 8px 0 !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-row { display:grid !important; grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:4px 0 !important; align-items:center; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-col-hdr { grid-template-columns:minmax(0,1fr) 80px 18px !important; gap:4px !important; padding:8px 8px 2px !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp { width:100% !important; min-width:0 !important; background:var(--inp) !important; border:1px solid var(--line) !important; border-radius:6px !important; padding:6px 5px !important; font-size:.76rem !important; text-overflow:ellipsis; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp.num { padding-right:6px !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-inp:focus { border-color:var(--acc) !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-row .btn-del-row { width:18px !important; height:18px !important; min-width:0 !important; margin:0 !important; padding:0 !important; font-size:.6rem !important; line-height:1 !important; justify-self:center; opacity:1 !important; }
+body.page-h_sales_report.sr2 .sr2-xl .sub-col .btn-add-row { margin:2px 8px 6px !important; }
 /* Excel-style placement (wide screens): Marketing Pull Out under Grab; Deposit / Late / Cash-out tall beside it */
 @media (min-width:1750px) {
   body.page-h_sales_report.sr2 #subsec-in .sub-col[data-section=grab] { grid-column:1; grid-row:1; }
@@ -866,11 +891,11 @@ body.page-h_sales_report.sr2 .extra-table .di-inp.txt { text-align:left; font-fa
   // live group subtotals + Short/Over colour (reads the figures the page already calculates)
   function num(id) { var e = document.getElementById(id); if (!e) return 0; var v = parseFloat(String(e.value != null && e.value !== '' ? e.value : e.textContent).replace(/,/g, '')); return isNaN(v) ? 0 : v; }
   function fmt(n) { return '₱' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-  var LESS = ['maya_swipe','unpaid_med_credit','paid_med_card','advance_paid_appigo','grab_sales','gcash','gift_card','advance_payment','discount','bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips','pcf_expenses','other_expenses'];
+  var LESS = ['maya_swipe','unpaid_med_credit','paid_med_card','advance_paid_appigo','grab_sales','gcash','advance_payment','discount','bank_transfer_cheque','cash_out_interest','gift_cert_sold_tips','pcf_expenses','other_expenses'];
   function tick() {
     var a = document.getElementById('sr2-sum-gross'); if (a) a.textContent = 'Gross ' + fmt(num('gross_sales'));
     var b = document.getElementById('sr2-sum-swipe'); if (b) b.textContent = fmt(num('total_swipe'));
-    var c = document.getElementById('sr2-sum-less');  if (c) c.textContent = '− ' + fmt(LESS.reduce(function (s, id) { return s + num(id); }, 0));
+    var c = document.getElementById('sr2-sum-less');  if (c) c.textContent = '− ' + fmt((LESS.reduce(function (s, id) { return s + num(id); }, 0) - num('gift_card')));
     var r = document.querySelector('.sr-row.short');
     if (r) { var so = num('short_over'); r.setAttribute('data-state', Math.abs(so) < 0.005 ? 'ok' : (so < 0 ? 'short' : 'over')); }
   }
@@ -1020,7 +1045,7 @@ body.page-h_sales_report.sr2 .extra-table .di-inp.txt { text-align:left; font-fa
     <button type="button" class="sr2-step prev" onclick="srStepDate(-1)" title="Previous day">‹</button>
     <input type="date" name="date" class="form-control" value="<?= htmlspecialchars($fDate) ?>" onchange="this.form.submit()">
     <button type="button" class="sr2-step next" onclick="srStepDate(1)" title="Next day">›</button>
-    <button type="button" class="btn btn-primary" onclick="saveAll()">💾 Save All</button>
+    <button type="button" class="btn btn-primary" onclick="saveAll()" style="visibility:hidden">💾 Save All</button>
     <a href="h_sales_report.php?export_csv=1&date=<?= htmlspecialchars($fDate) ?>" class="btn btn-ghost">⬇ Download Excel</a>
     <span id="saveStatus" class="sr-save-status"></span>
   </form>
@@ -1148,39 +1173,13 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     </div>
 <?php }; ?>
 
-<div class="sr2-eyebrow">Sales &amp; payments <i>— type each entry; totals feed the Summary</i></div>
-<div class="sr-section">
-  <div class="sub-grid" id="subsec-row1">
-    <?php
-    $renderCol('grab', 'GRAB');
-    $renderCol('late_payment', 'LATE PAYMENT');
-    $renderCol('advance_payment', 'ADVANCE PAYMENT');
-    ?>
-  </div>
-</div>
-
-<div class="sr2-eyebrow">Pull-outs &amp; expenses</div>
-<div class="sr-section">
-  <div class="sub-grid" id="subsec-row2">
-    <?php
-    $renderCol('marketing_pullout', 'MARKETING PULLOUT', 'sr2-out');
-    $renderCol('expenses', 'EXPENSES', 'sr2-out');
-    $renderCol('gc_sponsorship', 'GC SPONSORSHIP', 'sr2-out');
-    $renderCol('gc_sold', 'GC SOLD', 'sr2-out');
-    ?>
-  </div>
-</div>
-
-<div class="sr2-eyebrow">Advance deposit &amp; bar sales</div>
-<!-- ══════════════════════════════════════════════════════════
-     EXTRA SECTIONS: Advance Deposit | Bar Sales
-════════════════════════════════════════════════════════════ -->
-<div class="extra-sections-row">
-<?php foreach ($EXTRA_SECS as $sec => $cfg):
+<?php
+// Advance Deposit / Bar Sales tables — rendered through a closure so Advance Deposit can sit in the Excel-style grid
+$renderExtra = function ($sec, $cfg) use ($extraDetails, $extraSecTotal) {
     $secRows = $extraDetails[$sec] ?? [];
     $ncols   = count($cfg['cols']);
 ?>
-<div class="sr-section sr2-dine extra-section-col">
+<div class="sr-section sr2-dine extra-section-col" data-xsec="<?= $sec ?>">
   <div class="sr-section-title dark-red"><?= $cfg['label'] ?></div>
   <div style="overflow-x:auto">
   <table class="di-table extra-table" data-section="<?= $sec ?>">
@@ -1220,7 +1219,32 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
   </div>
   <button class="btn-add-row" onclick="addExtraRow('<?= $sec ?>')">+ Add Row</button>
 </div>
-<?php endforeach; ?>
+<?php }; ?>
+
+<!-- ══════════════════════════════════════════════════════════
+     ENTRY BOXES — arranged like the Excel sheet:
+       row 1: MARKETING PULLOUT | GRAB | EXPENSES | LATE PAYMENT | ADVANCE DEPOSIT
+       row 2: ADVANCE PAYMENT   | GC SPONSORSHIP | GC SOLD
+════════════════════════════════════════════════════════════ -->
+<div class="sr2-eyebrow">Entries <i>— same arrangement as the Excel sheet; totals feed the Summary</i></div>
+<div class="sr-section">
+  <div class="sub-grid sr2-xl" id="subsec-xl">
+    <?php
+    $renderCol('marketing_pullout', 'MARKETING PULLOUT', 'sr2-out');
+    $renderCol('grab', 'GRAB');
+    $renderCol('expenses', 'EXPENSES', 'sr2-out');
+    $renderCol('late_payment', 'LATE PAYMENT');
+    $renderExtra('advance_deposit', $EXTRA_SECS['advance_deposit']);
+    $renderCol('advance_payment', 'ADVANCE PAYMENT');
+    $renderCol('gc_sponsorship', 'GC SPONSORSHIP', 'sr2-out');
+    $renderCol('gc_sold', 'GC SOLD', 'sr2-out');
+    ?>
+  </div>
+</div>
+
+<div class="sr2-eyebrow">Bar sales</div>
+<div class="extra-sections-row">
+<?php $renderExtra('bar_sales', $EXTRA_SECS['bar_sales']); ?>
 </div>
 
 </div><!-- /.sr-main -->
@@ -1234,7 +1258,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 <div class="sr-wrap">
 <div class="sr-card">
 <div class="sr2-sumhead"><span>Summary report</span><span><?= date('D, M j, Y', strtotime($fDate)) ?></span></div>
-<div class="sr2-g" style="--n:7">
+<div class="sr2-g" style="--n:5">
   <div class="sr2-gh">Sales build-up<span id="sr2-sum-gross"></span></div>
   <div class="sr-row green">
     <div class="sr-label">Gross Sales <span style="font-size:.65rem;opacity:.7">(auto: Z Reading + Additional Sales − Service Charge + Discount − Marketing Pull Out)</span></div>
@@ -1246,16 +1270,12 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     <div class="sr-note" style="color:#fff">(separate deposit slip)</div>
   </div>
   <div class="sr-row green">
-    <div class="sr-label">Carwash Sales</div>
-    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="carwash_sales" value="<?= $v('carwash_sales') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
-  </div>
-  <div class="sr-row green">
-    <div class="sr-label">Z Reading Gross <span style="font-size:.65rem;opacity:.7">(auto: DINE IN + Marketing Pullout + Grab + GC Sponsorship + Bar Sales + Carwash Sales)</span></div>
+    <div class="sr-label">Z Reading Gross <span style="font-size:.65rem;opacity:.7">(auto: DINE IN + Marketing Pullout + Grab + GC Sold (Gift Card) + Bar Sales + Carwash Sales + Advance Payment)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="z_reading_gross" value="<?= $fmt($zReadingGrossCalc) ?>" readonly tabindex="-1"></div>
   </div>
-  <div class="sr-row pink-val">
-    <div class="sr-label">Marketing Pull Out <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout)</span></div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
+  <div class="sr-row green">
+    <div class="sr-label">Carwash Sales</div>
+    <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="carwash_sales" value="<?= $v('carwash_sales') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
   <div class="sr-row pink-val">
     <div class="sr-label">Bar Sales <span style="font-size:.65rem;opacity:.7">(auto from Bar Sales)</span></div>
@@ -1277,7 +1297,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     <div class="sr-value-wrap"><input type="text" inputmode="decimal" data-num="1" class="sr-input" id="late_payment_card" value="<?= $v('late_payment_card') ?: '' ?>" oninput="recalc()" placeholder="0.00"></div>
   </div>
 </div>
-<div class="sr2-g" style="--n:11">
+<div class="sr2-g" style="--n:12">
   <div class="sr2-gh neg">Less from Gross Sales → Net Sales<span id="sr2-sum-less"></span></div>
   <div class="sr-row green">
     <div class="sr-label">Sales of the day Swipe (MAYA)</div>
@@ -1297,12 +1317,16 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gcash" value="<?= $fmt($gcashCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
-    <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from GC Sponsorship)</span></div>
+    <div class="sr-label">Gift Card <span style="font-size:.65rem;opacity:.7">(auto from GC Sold)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="gift_card" value="<?= $fmt($giftCardCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
     <div class="sr-label">Advanced Payment <span style="font-size:.65rem;opacity:.7">(auto from ADVANCE PAYMENT)</span></div>
     <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="advance_payment" value="<?= $fmt($advancePayCalc) ?>" readonly tabindex="-1"></div>
+  </div>
+  <div class="sr-row pink-val">
+    <div class="sr-label">Marketing Pull Out <span style="font-size:.65rem;opacity:.7">(auto from Marketing Pullout)</span></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="marketing_pull_out" value="<?= $fmt($marketingCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row pink-val">
     <div class="sr-label">Discount <span style="font-size:.65rem;opacity:.7">(auto from Discount col)</span></div>
@@ -1324,7 +1348,7 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 <div class="sr2-hero">
   <div class="sr-row net">
     <div class="sr-label">Net Sales</div>
-    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_sales" value="<?= $fmt($grossSalesCalc - $v('maya_swipe') - $unpaidMedCalc - $grabCalc - $gcashCalc - $giftCardCalc - $advancePayCalc - $bankTransferCalc - $pcfCalc - $v('other_expenses') - $discountCalc) ?>" readonly tabindex="-1"></div>
+    <div class="sr-value-wrap"><input type="text" class="sr-input readout" id="net_sales" value="<?= $fmt($grossSalesCalc - $v('maya_swipe') - $unpaidMedCalc - $grabCalc - $gcashCalc + $giftCardCalc - $advancePayCalc - $bankTransferCalc - $pcfCalc - $v('other_expenses') - $discountCalc) ?>" readonly tabindex="-1"></div>
   </div>
   <div class="sr-row coh">
     <div class="sr-label">COH (Cash on Hand) <span style="font-size:.65rem;opacity:.7">(manual — actual cash counted)</span></div>
@@ -1366,7 +1390,8 @@ $renderCol = function ($sec, $label, $cls = '') use ($details) {
 
 <script>
 // ── AUTO-SAVE: every change saves by itself — no Save button / Enter needed ──
-window.addEventListener('load', function () {
+document.addEventListener('DOMContentLoaded', function () {
+  var __sb = document.querySelector('button[onclick="saveAll()"]'); if (__sb) __sb.style.visibility = 'visible';   // shown only if auto-save does NOT take over
   if (typeof saveAll !== 'function') return;
   if (typeof REPORT_LOCKED !== 'undefined' && REPORT_LOCKED) return;
   const origToast = window.showToast;
@@ -1431,6 +1456,7 @@ const setVal = (id,v) => { const el=document.getElementById(id); if(el) el.value
 // (mirrors the Excel's K26 "DINE IN TOTAL" — Discount, Bank Transfer/Cheque
 // and Cancelled Transactions are tracked but excluded from this total).
 let DI_GRAND_TOTAL = 0;
+let ADV_PAY = <?= json_encode((float)$advancePayCalc) ?>;   // ADVANCE PAYMENT box total (feeds Z Reading Gross)
 
 // ── DINE IN helpers ────────────────────────────────────────
 function diCols(tr) {
@@ -1508,8 +1534,8 @@ function subChanged(sec) {
   if (sec === 'marketing_pullout') { setVal('marketing_pull_out', fmt(tot)); recalc(); }
   if (sec === 'expenses')          { setVal('pcf_expenses', fmt(tot)); recalc(); }
   if (sec === 'late_payment')      { setVal('late_payment_card', fmt(tot)); recalc(); }
-  if (sec === 'gc_sponsorship')    { setVal('gift_card', fmt(tot)); recalc(); }
-  if (sec === 'advance_payment')   { setVal('advance_payment', fmt(tot)); recalc(); }
+  if (sec === 'gc_sold')           { setVal('gift_card', fmt(tot)); recalc(); }   // Gift Card = GC SOLD
+  if (sec === 'advance_payment')   { ADV_PAY = tot; setVal('advance_payment', fmt(tot)); recalc(); }
 }
 
 function addSubRow(sec) {
@@ -1586,9 +1612,9 @@ function recalc() {
   document.getElementById('total_swipe').value = fmt(totalSwipe);
 
   // Z READING GROSS (auto, mirrors Excel C8) = DINE IN total + Marketing
-  // Pullout + Grab + Gift Card (GC Sponsorship) + Bar Sales + Carwash Sales.
+  // Pullout + Grab + Gift Card (GC Sold) + Bar Sales + Carwash Sales.
   const zReadingGross = DI_GRAND_TOTAL + gv('marketing_pull_out') + gv('grab_sales')
-                       + gv('gift_card') + gv('bar_sales') + gv('carwash_sales');
+                       + gv('gift_card') + gv('bar_sales') + gv('carwash_sales') + ADV_PAY;
   document.getElementById('z_reading_gross').value = fmt(zReadingGross);
 
   // GROSS SALES (mirrors Excel C6) — Marketing Pullout is added inside Z
@@ -1606,8 +1632,8 @@ function recalc() {
                  - gv('unpaid_med_credit')
                  - gv('grab_sales')
                  - gv('gcash')
-                 - gv('gift_card')
-                 - gv('advance_payment')
+                 + gv('gift_card')      // Excel: =C7-D13-C14-C15-C16+C17-C20-C21-C22-C19  (Gift Card is ADDED)
+                 - ADV_PAY              // Advanced Payment (Excel: ...-C18)
                  - gv('bank_transfer_cheque')
                  - gv('pcf_expenses')
                  - gv('other_expenses')

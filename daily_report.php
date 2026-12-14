@@ -445,7 +445,7 @@ function renderHSidePanel(PDO $pdo, array $r, array $m): void {
 
     // Sales Summary — same chain as h_sales_report.php
     $carwash = $sv('carwash_sales'); $svc = $sv('service_charge');
-    $z     = $D['diTotal'] + $D['marketing'] + $D['grab'] + $D['gift'] + $D['bar'] + $carwash;
+    $z     = $D['diTotal'] + $D['marketing'] + $D['grab'] + $D['gift'] + $D['bar'] + $carwash + $D['advance'];
     $gross = $z - $svc + $D['discount'] - $D['marketing'];
     $net   = $gross - $sv('maya_swipe') - $D['unpaid'] - $D['grab'] - $D['gcash'] - $D['gift']
                     - $D['advance'] - $D['bank'] - $D['pcf'] - $sv('other_expenses') - $D['discount'];
@@ -944,7 +944,7 @@ async function drSaveOic(btn) {
 function drSum(el) {
   const side = drSide(el), b = JSON.parse(side.dataset.sum);
   const pane = side.querySelector('[data-pane="sum"]');
-  const z     = b.di + b.marketing + b.grab + b.gift + b.bar + drN(pane,'carwash_sales');
+  const z     = b.di + b.marketing + b.grab + b.gift + b.bar + (b.advance || 0) + drN(pane,'carwash_sales');
   const gross = z - drN(pane,'service_charge') + b.discount - b.marketing;
   const net   = gross - drN(pane,'maya_swipe') - b.unpaid - b.grab - b.gcash - b.gift - (b.advance || 0) - b.bank - b.pcf
                       - drN(pane,'other_expenses') - b.discount;
