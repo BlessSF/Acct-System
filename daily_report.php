@@ -169,6 +169,7 @@ function hSideData(PDO $pdo, string $date): array {
         'discount'  => (float)$di['discount'], 'bank'  => (float)$di['bank'],
         'marketing' => $sec['marketing_pullout'] ?? 0, 'grab' => $sec['grab'] ?? 0,
         'pcf'       => $sec['expenses'] ?? 0,          'gift' => $sec['gc_sponsorship'] ?? 0,
+        'advance'   => $sec['advance_payment'] ?? 0,
         'bar'       => $bar,
     ];
 }
@@ -447,13 +448,13 @@ function renderHSidePanel(PDO $pdo, array $r, array $m): void {
     $z     = $D['diTotal'] + $D['marketing'] + $D['grab'] + $D['gift'] + $D['bar'] + $carwash;
     $gross = $z - $svc + $D['discount'] - $D['marketing'];
     $net   = $gross - $sv('maya_swipe') - $D['unpaid'] - $D['grab'] - $D['gcash'] - $D['gift']
-                    - $D['bank'] - $D['pcf'] - $sv('other_expenses') - $D['discount'];
+                    - $D['advance'] - $D['bank'] - $D['pcf'] - $sv('other_expenses') - $D['discount'];
     $short = $sv('coh') - $net;
 
     $oicData = oicBaseData($r);
     $sumData = [
         'di' => $D['diTotal'], 'marketing' => $D['marketing'], 'grab' => $D['grab'], 'gift' => $D['gift'], 'bar' => $D['bar'],
-        'discount' => $D['discount'], 'unpaid' => $D['unpaid'], 'gcash' => $D['gcash'], 'bank' => $D['bank'], 'pcf' => $D['pcf'],
+        'advance' => $D['advance'], 'discount' => $D['discount'], 'unpaid' => $D['unpaid'], 'gcash' => $D['gcash'], 'bank' => $D['bank'], 'pcf' => $D['pcf'],
     ];
     $auto = [ // label, value, hint
         ['Gross Sales',          $gross,          'auto', 'gross'],
@@ -463,6 +464,7 @@ function renderHSidePanel(PDO $pdo, array $r, array $m): void {
         ['Bar Sales',            $D['bar'],       'auto', ''],
         ['G-Cash',               $D['gcash'],     'auto', ''],
         ['Gift Card',            $D['gift'],      'auto', ''],
+        ['Advanced Payment',     $D['advance'],   'auto', ''],
         ['Marketing Pull Out',   $D['marketing'], 'auto', ''],
         ['Discount',             $D['discount'],  'auto', ''],
         ['Bank Transfer/Cheque', $D['bank'],      'auto', ''],
@@ -944,7 +946,7 @@ function drSum(el) {
   const pane = side.querySelector('[data-pane="sum"]');
   const z     = b.di + b.marketing + b.grab + b.gift + b.bar + drN(pane,'carwash_sales');
   const gross = z - drN(pane,'service_charge') + b.discount - b.marketing;
-  const net   = gross - drN(pane,'maya_swipe') - b.unpaid - b.grab - b.gcash - b.gift - b.bank - b.pcf
+  const net   = gross - drN(pane,'maya_swipe') - b.unpaid - b.grab - b.gcash - b.gift - (b.advance || 0) - b.bank - b.pcf
                       - drN(pane,'other_expenses') - b.discount;
   const short = drN(pane,'coh') - net;
   const swipe = drN(pane,'deposit_swipe_card') + drN(pane,'late_payment_card') + drN(pane,'maya_swipe');
