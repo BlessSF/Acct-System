@@ -334,7 +334,7 @@ include '../layout.php';
   // ── render: PERSONAL WITHDRAWAL ─────────────────────────
   function wdTable(si) {
     var s = S.wd.secs[si], h = '';
-    h += '<table class="cf-mini-tbl"><thead><tr><th class="cf-w130">DATE</th><th>DESCRIPTION</th><th class="cf-w120">AMOUNT</th><th class="cf-w130">PULL OUT FROM</th><th class="cf-w26"></th></tr></thead><tbody>';
+    h += '<table class="cf-mini-tbl"><thead><tr><th class="cf-w130">DATE</th><th>DESCRIPTION</th><th class="cf-w120 cf-thr">AMOUNT</th><th class="cf-w150">PULL OUT FROM</th><th class="cf-w26"></th></tr></thead><tbody>';
     s.rows.forEach(function (r, j) {
       h += '<tr><td>' + inp('wd.secs.' + si + '.rows.' + j + '.d', '', '', 'date') + '</td><td>' + inp('wd.secs.' + si + '.rows.' + j + '.p', '', 'Description') + '</td><td>' + numIn('wd.secs.' + si + '.rows.' + j + '.a') + '</td><td>' + inp('wd.secs.' + si + '.rows.' + j + '.r', '', 'OPERATION / GRAB / COH') + '</td><td><button class="cf-x" data-act="wddelrow" data-si="' + si + '" data-j="' + j + '">×</button></td></tr>';
     });

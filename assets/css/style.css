@@ -5603,4 +5603,8 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { backgro
 :where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-item input.n{width:96px;flex:none}
 :where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-mini-tbl td.k input{font-size:12.5px}
 
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl td.num{padding-right:20px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl th.cf-thr{text-align:right;padding-right:20px}
+:where(body.sp-dois_cashflow_sheet) .cf-w150{width:150px !important}
+
 :root { --css-ok: 1; }
