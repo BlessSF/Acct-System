@@ -57,14 +57,8 @@ function projectName(string $branch): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= htmlspecialchars($pageTitle ?? 'SalesHub') ?> — SalesHub</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- Fonts load in the background (page shows immediately, text swaps to the web font when it arrives) -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@300;400;500&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@300;400;500&display=swap"></noscript>
-<?php if (!empty($needChart)): /* Chart.js (≈200 KB) is only loaded by the pages that draw charts */ ?>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<?php endif; ?>
 <style>
 /* ── Reset & Root ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -468,33 +462,7 @@ textarea.form-control { resize: vertical; min-height: 70px; }
 body[class*="_sales_report"] input[type=number]{-moz-appearance:textfield!important;appearance:textfield!important}
 body[class*="_sales_report"] input[type=number]::-webkit-outer-spin-button,
 body[class*="_sales_report"] input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none!important;margin:0!important}
-
-/* ── Collapsible sidebar (applies to every page that uses layout.php) ── */
-.sidebar { transition: width .2s ease; }
-.main-wrapper { transition: margin-left .2s ease; }
-.sb-collapse-btn {
-  display:flex; align-items:center; justify-content:center; gap:8px; width:100%;
-  background:none; border:0; border-radius:7px; cursor:pointer;
-  color:rgba(255,255,255,.55); font:500 .78rem var(--font-h);
-  padding:9px 6px; margin-bottom:10px;
-}
-.sb-collapse-btn:hover { background:rgba(255,255,255,.06); color:#fff; }
-.sb-collapse-btn .sb-ic { font-size:1rem; line-height:1; transition:transform .2s; }
-html.sb-collapsed { --sidebar-w: 72px; }
-html.sb-collapsed .sb-collapse-btn .sb-ic { transform:rotate(180deg); }
-html.sb-collapsed .sb-collapse-btn .sb-txt { display:none; }
-html.sb-collapsed .sidebar-inner { padding:20px 8px; }
-html.sb-collapsed .brand { justify-content:center; padding:12px 0 16px; }
-html.sb-collapsed .brand > div:last-child { display:none; }
-html.sb-collapsed .nav-section { font-size:0; padding:0; margin:10px 8px 6px; border-top:1px solid rgba(255,255,255,.1); }
-html.sb-collapsed .nav-item { font-size:0; justify-content:center; gap:0; padding:9px 0; }
-html.sb-collapsed .nav-item .ni { font-size:1.1rem; width:auto; }
-html.sb-collapsed .nav-item.active::before { left:-8px; }
-html.sb-collapsed .sidebar-footer { padding:10px 8px; }
-html.sb-collapsed .user-card { justify-content:center; padding:8px 0; }
-html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-btn { display:none; }
 </style>
-<script>try{if(localStorage.getItem("sb_collapsed")==="1")document.documentElement.classList.add("sb-collapsed");}catch(e){}</script>
 </head>
 <body class="page-<?= htmlspecialchars($activePage ?? '', ENT_QUOTES) ?><?= !empty($bodyClass) ? ' ' . htmlspecialchars($bodyClass, ENT_QUOTES) : '' ?>">
 
@@ -573,8 +541,9 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     <a href="<?= BASE_URL ?>/stella/stella_cogs_monitoring.php" class="nav-item <?= ($activePage==='stella_cogs_monitoring')?'active':'' ?>">
       <span class="ni">📈</span> <?= isBranch() ? 'COGS Monitoring' : 'Stella COGS Monitoring' ?>
     </a>
-    <?php /* Stella Expenses is hidden from the sidebar on purpose — the page (stella/stella_expenses.php)
-             and its data still exist and keep feeding COGS PURC., the Income Statement, etc. */ ?>
+    <a href="<?= BASE_URL ?>/stella/stella_expenses.php" class="nav-item <?= ($activePage==='stella_expenses')?'active':'' ?>">
+      <span class="ni">🧾</span> <?= isBranch() ? 'Expenses' : 'Stella Expenses' ?>
+    </a>
     <a href="<?= BASE_URL ?>/summary_report.php" class="nav-item <?= ($activePage==='summary')?'active':'' ?>">
       <span class="ni">📊</span> <?= isBranch() ? 'Summary Report' : 'Stella Summary' ?>
     </a>
@@ -625,6 +594,9 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     </a>
     <a href="<?= BASE_URL ?>/h/h_cogs_monitoring.php" class="nav-item <?= ($activePage==='h_cogs_monitoring')?'active':'' ?>">
       <span class="ni">📈</span> <?= isBranch() ? 'COGS Monitoring' : 'H COGS Monitoring' ?>
+    </a>
+    <a href="<?= BASE_URL ?>/h/h_carwash_cogs.php" class="nav-item <?= ($activePage==='h_carwash_cogs')?'active':'' ?>">
+      <span class="ni">🚗</span> <?= isBranch() ? 'Carwash COGS' : 'H Carwash COGS' ?>
     </a>
     <a href="<?= BASE_URL ?>/h/h_expenses.php" class="nav-item <?= ($activePage==='h_expenses')?'active':'' ?>">
       <span class="ni">🧾</span> <?= isBranch() ? 'Expenses' : 'H Expenses' ?>
@@ -801,7 +773,7 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     if (isset($isPages[$branch])):
         $ip = $isPages[$branch];
     ?>
-    <?php if (!in_array($branch, ['Stella', 'H'], true)): /* Stella & H use only "Income Stmt (Acct Titles)" below; the old pages still exist (just not in the menu) */ ?>
+    <?php if ($branch !== 'Stella'): /* Stella login: the plain Income Statement link is hidden (Acct Titles one stays) */ ?>
     <a href="<?= BASE_URL . '/' . ($ip['file']) ?>" class="nav-item <?= ($activePage===$ip['key'])?'active':'' ?>">
       <span class="ni">📑</span> Income Statement
     </a>
@@ -862,7 +834,7 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     </a>
     <?php endif; ?>
     <?php if (currentBranch() === 'Dois' || isManagement()): ?>
-    <a href="<?= BASE_URL ?>/dois/dois_cashflow.php" class="nav-item <?= ($activePage==='dois_cashflow')?'active':'' ?>">
+    <a href="<?= BASE_URL ?>/dois/dois_cashflow_sheet.php" class="nav-item <?= ($activePage==='dois_cashflow_sheet')?'active':'' ?>">
       <span class="ni">💵</span> <?= isBranch() ? 'Cashflow' : 'Dois Cashflow' ?>
     </a>
     <?php endif; ?>
@@ -1124,8 +1096,7 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
         'DemicLab-Main' => ['file'=>'demicmain/demiclab_income_statement.php',      'key'=>'demiclab_income_statement',      'label'=>'DemicLab-Main'],
         'DemicLab-Jaro' => ['file'=>'demiclab_jaro/demiclab_jaro_income_statement.php', 'key'=>'demiclab_jaro_income_statement', 'label'=>'DemicLab-Jaro'],
     ];
-    foreach ($isPages as $ip):
-        if (in_array($ip['key'], ['stella_income_statement', 'h_income_statement'], true)) continue;   // Stella & H: only the Acct Titles one below ?>
+    foreach ($isPages as $ip): ?>
     <a href="<?= BASE_URL . '/' . ($ip['file']) ?>" class="nav-item <?= ($activePage===$ip['key'])?'active':'' ?>">
       <span class="ni">📑</span> <?= projectName($ip['label']) ?> Income Stmt
     </a>
@@ -1163,9 +1134,6 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
   </div>
 
   <div class="sidebar-footer">
-    <button type="button" class="sb-collapse-btn" id="sbCollapseBtn" title="Collapse sidebar">
-      <span class="sb-ic">«</span><span class="sb-txt">Collapse sidebar</span>
-    </button>
     <div class="user-card">
       <div class="user-avatar"><?= strtoupper(substr($user['name'],0,1)) ?></div>
       <div>
@@ -1176,25 +1144,6 @@ html.sb-collapsed .user-card > div:not(.user-avatar), html.sb-collapsed .logout-
     </div>
   </div>
 </aside>
-
-<script>
-// Collapse / expand the sidebar (remembered across pages)
-(function () {
-  var root = document.documentElement, btn = document.getElementById('sbCollapseBtn');
-  if (!btn) return;
-  document.querySelectorAll('.sidebar .nav-item').forEach(function (a) {
-    if (!a.title) a.title = a.textContent.replace(/\s+/g, ' ').trim();
-  });
-  function sync() { btn.title = root.classList.contains('sb-collapsed') ? 'Expand sidebar' : 'Collapse sidebar'; }
-  btn.addEventListener('click', function () {
-    var c = root.classList.toggle('sb-collapsed');
-    try { localStorage.setItem('sb_collapsed', c ? '1' : '0'); } catch (e) {}
-    sync();
-    setTimeout(function () { window.dispatchEvent(new Event('resize')); }, 220);
-  });
-  sync();
-})();
-</script>
 
 <script>
 // ── Keep the sidebar scrolled to where the person left it ──────

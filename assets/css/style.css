@@ -5469,4 +5469,131 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-pl { background: c
 body:is(.page-daily,.page-daily_all,.page-daily_carwash) .oic-pl > span:first-child { color: var(--dr-a, #0f7b5c); }
 body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { background: var(--dr-a, #0f7b5c); border-color: var(--dr-a, #0f7b5c); color: #fff; }
 
+/* ============================================================
+ *  dois_cashflow_sheet.php   (body.sp-dois_cashflow_sheet)
+ * ============================================================ */
+:where(body.sp-dois_cashflow_sheet) .cf{--ink:#111827;--mut:#6b7280;--line:#e5e8ec;--line2:#d9dee5;--soft:#f8f9fb;--ac:#EA580C;--acs:#fff3ea;--acl:#fbd5b8;color:var(--ink)}
+/* ── tabs: underline style, like sheet tabs ── */
+:where(body.sp-dois_cashflow_sheet) .cf-top{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:22px}
+:where(body.sp-dois_cashflow_sheet) .cf-tabs{display:flex;gap:2px;flex-wrap:wrap}
+:where(body.sp-dois_cashflow_sheet) .cf th,
+:where(body.sp-dois_cashflow_sheet) .cf td{font-family:inherit}
+:where(body.sp-dois_cashflow_sheet) .cf-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px}
+:where(body.sp-dois_cashflow_sheet) .cf-intro .cf-sub{margin:0}
+:where(body.sp-dois_cashflow_sheet) .cf-tab{border:0;background:none;color:var(--mut);padding:12px 15px;font-size:12.5px;font-weight:600;letter-spacing:.04em;cursor:pointer;font-family:inherit;border-bottom:2px solid transparent;margin-bottom:-1px;border-radius:0;transition:color .12s,border-color .12s}
+:where(body.sp-dois_cashflow_sheet) .cf-tab:hover{color:var(--ink)}
+:where(body.sp-dois_cashflow_sheet) .cf-tab.on{color:var(--ink);border-bottom-color:var(--ac)}
+:where(body.sp-dois_cashflow_sheet) .cf-pen{margin-left:7px;opacity:.45;font-size:12px}:where(body.sp-dois_cashflow_sheet) .cf-pen:hover{opacity:1;color:var(--ac)}
+:where(body.sp-dois_cashflow_sheet) .cf-tabedit{border:1px solid var(--ac)!important;background:#fff!important;border-radius:8px;padding:7px 11px!important;font-size:12.5px;font-weight:600;width:auto!important;margin-bottom:6px}
+:where(body.sp-dois_cashflow_sheet) .cf-save{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:7px;padding:0 2px 12px}
+:where(body.sp-dois_cashflow_sheet) .cf-save i{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block}
+:where(body.sp-dois_cashflow_sheet) .cf-save.busy i{background:#f59e0b}:where(body.sp-dois_cashflow_sheet) .cf-save.err i{background:#dc3545}
+/* ── cards ── */
+:where(body.sp-dois_cashflow_sheet) .cf-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin-bottom:20px}
+:where(body.sp-dois_cashflow_sheet) .cf-h{font-size:15px;font-weight:700;margin:0 0 3px;letter-spacing:-.01em}
+:where(body.sp-dois_cashflow_sheet) .cf-sub{font-size:12.5px;color:var(--mut);margin:0 0 16px;line-height:1.5}
+:where(body.sp-dois_cashflow_sheet) .cf-ttl{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+:where(body.sp-dois_cashflow_sheet) .cf-note{font-size:12px;color:var(--mut);margin-top:16px;line-height:1.65;padding-top:14px;border-top:1px dashed var(--line2)}
+:where(body.sp-dois_cashflow_sheet) .cf-pill{font-size:12px;color:var(--mut);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 12px;margin-left:6px;white-space:nowrap}
+:where(body.sp-dois_cashflow_sheet) .cf-pill b{color:var(--ink);font-variant-numeric:tabular-nums;margin-left:4px}
+/* ── KPI strip ── */
+:where(body.sp-dois_cashflow_sheet) .cf-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:18px}
+:where(body.sp-dois_cashflow_sheet) .kpi{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff}
+:where(body.sp-dois_cashflow_sheet) .kpi span{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);font-weight:600;margin-bottom:6px}
+:where(body.sp-dois_cashflow_sheet) .kpi b{display:block;font-size:19px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.2}
+:where(body.sp-dois_cashflow_sheet) .kpi.hi{background:var(--acs);border-color:var(--acl)}:where(body.sp-dois_cashflow_sheet) .kpi.hi b{color:var(--ac)}
+:where(body.sp-dois_cashflow_sheet) .kpi.warn{background:#fff8ec;border-color:#f3d9a4}:where(body.sp-dois_cashflow_sheet) .kpi.warn b{color:#b45309}
+:where(body.sp-dois_cashflow_sheet) .kpi b.cf-neg{color:#dc3545}
+/* ── grid table ── */
+:where(body.sp-dois_cashflow_sheet) .cf-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;width:fit-content;max-width:100%}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl{border-collapse:separate;border-spacing:0;font-size:13px;width:max-content}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl th,
+:where(body.sp-dois_cashflow_sheet) .cf-tbl td{padding:2px 10px;border-bottom:1px solid #f0f2f5;vertical-align:middle;background:#fff;height:36px}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl thead th{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--mut);text-align:left;white-space:nowrap;padding:10px;border-bottom:1px solid var(--line2);background:var(--soft);height:auto}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl td.lab,
+:where(body.sp-dois_cashflow_sheet) .cf-tbl th.lab{position:sticky;left:0;z-index:2;width:262px;min-width:262px;max-width:262px;border-right:1px solid var(--line);font-weight:500;color:#1f2937;padding-left:16px;background:#fff}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl thead th.lab{background:var(--soft);z-index:3}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl .c{width:230px;min-width:230px}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tbody tr:not(.sec):not(.tot):not(.big):not(.sub):hover td{background:#fbfcfd}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.sec td{background:var(--soft);color:var(--ac);font-weight:700;font-size:10.5px;letter-spacing:.12em;height:auto;padding:14px 10px 8px;border-bottom:1px solid var(--line);border-top:1px solid var(--line)}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.sec td.lab{background:var(--soft);padding-left:16px}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.tot td{font-weight:700;background:#fff;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.tot td.lab{background:#fff}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.tot td>div,
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.big td>div{padding-right:10px}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.sub td{background:#fbfcfd;color:#374151;font-weight:600}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.sub td.lab{background:#fbfcfd}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.big td{background:var(--acs);font-weight:700;font-size:14px;border-top:1px solid var(--acl);border-bottom:1px solid var(--acl);height:44px}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.big td.lab{background:var(--acs)}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl tr.big td>div{color:var(--ac)}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl td>div[data-c]{text-align:right;font-variant-numeric:tabular-nums}
+/* ── inputs ── */
+:where(body.sp-dois_cashflow_sheet) .cf input[type=text],
+:where(body.sp-dois_cashflow_sheet) .cf input[type=date],
+:where(body.sp-dois_cashflow_sheet) .cf input[type=month],
+:where(body.sp-dois_cashflow_sheet) .cf textarea{width:100%;box-sizing:border-box;border:1px solid transparent;background:transparent;padding:6px 9px;border-radius:7px;font:inherit;font-size:13px;color:inherit;transition:border-color .12s,box-shadow .12s,background .12s}
+:where(body.sp-dois_cashflow_sheet) .cf input.n{text-align:right;font-variant-numeric:tabular-nums;background:#fafbfc;border-color:#edf0f3}
+:where(body.sp-dois_cashflow_sheet) .cf input:hover,
+:where(body.sp-dois_cashflow_sheet) .cf textarea:hover{border-color:#cdd3db;background:#fff}
+:where(body.sp-dois_cashflow_sheet) .cf input:focus,
+:where(body.sp-dois_cashflow_sheet) .cf textarea:focus{outline:0;border-color:var(--ac);background:#fff;box-shadow:0 0 0 3px rgba(234,88,12,.15)}
+:where(body.sp-dois_cashflow_sheet) .cf input.n::placeholder{color:#b3bac4;font-style:normal;font-size:12.5px}
+:where(body.sp-dois_cashflow_sheet) .cf input[type=date],
+:where(body.sp-dois_cashflow_sheet) .cf input[type=month]{color:#374151}
+:where(body.sp-dois_cashflow_sheet) .cf-tbl thead input[type=date]{background:#fff;border-color:var(--line);font-weight:600;color:var(--ink)}
+:where(body.sp-dois_cashflow_sheet) .cf textarea{min-height:72px;resize:vertical;background:#fafbfc;border-color:#edf0f3}
+:where(body.sp-dois_cashflow_sheet) .cf-item{display:flex;gap:4px;align-items:center;margin-bottom:3px}
+:where(body.sp-dois_cashflow_sheet) .cf-item input:first-child{flex:1;min-width:0}:where(body.sp-dois_cashflow_sheet) .cf-item input.n{width:100px;flex:none}
+:where(body.sp-dois_cashflow_sheet) .cf-x{border:0;background:transparent;color:#a3acb9;cursor:pointer;font-size:15px;line-height:1;padding:3px 6px;border-radius:6px;font-family:inherit}
+:where(body.sp-dois_cashflow_sheet) .cf-x:hover{background:#fde8ea;color:#dc3545}
+:where(body.sp-dois_cashflow_sheet) .cf-add{border:1px dashed #c3cad5;background:transparent;color:var(--ac);font-weight:600;font-size:12px;padding:5px 11px;border-radius:7px;cursor:pointer;font-family:inherit}
+:where(body.sp-dois_cashflow_sheet) .cf-add:hover{background:var(--acs);border-color:var(--ac)}
+:where(body.sp-dois_cashflow_sheet) .cf-btn{border:1px solid var(--ac);background:var(--ac);color:#fff;font-weight:600;font-size:13px;padding:8px 15px;border-radius:8px;cursor:pointer;font-family:inherit}
+:where(body.sp-dois_cashflow_sheet) .cf-btn:hover{filter:brightness(.94)}
+:where(body.sp-dois_cashflow_sheet) .cf-mini{font-size:11px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;color:var(--ac);font-weight:600;font-family:inherit}
+:where(body.sp-dois_cashflow_sheet) .cf-mini:hover{background:var(--acs)}
+:where(body.sp-dois_cashflow_sheet) .cf-pos{color:#c2410c}:where(body.sp-dois_cashflow_sheet) .cf-neg{color:#dc3545}
+/* ── month blocks (CASHFLOW/FS) ── */
+:where(body.sp-dois_cashflow_sheet) .cf-fsgrid{display:grid;grid-template-columns:1fr 1fr;gap:22px 28px;align-items:start}
+:where(body.sp-dois_cashflow_sheet) .cf-fsgrid>div:nth-child(3){grid-column:1/-1}
+@media(max-width:1000px){:where(body.sp-dois_cashflow_sheet) .cf-fsgrid{grid-template-columns:1fr}}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl td,
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl th{padding:2px 10px;border-bottom:1px solid #f0f2f5;background:#fff;height:36px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr:last-child td{border-bottom:0}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl th{background:var(--soft);font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--ac);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line2);height:auto;font-weight:700}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl td.k{font-weight:500;font-size:12.5px;color:#374151;white-space:nowrap;padding-left:14px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr.tot td{background:#fff;font-weight:700;border-top:1px solid var(--line2)}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr.big td{background:var(--acs);font-weight:700;color:var(--ac);border-top:1px solid var(--acl);height:42px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-right:16px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl input.n{min-width:150px}
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl thead th input,
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl input[type=date]{font-size:12.5px}
+:where(body.sp-dois_cashflow_sheet) .cf-badge{font-size:10px;background:#ffeadb;color:#c2410c;border-radius:5px;padding:1px 6px;margin-left:5px;font-weight:700}
+
+/* helper classes for dois_cashflow_sheet.php (replace inline styles) */
+:where(body.sp-dois_cashflow_sheet) .cf-r { text-align:right !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-row { display:flex !important; gap:4px !important; align-items:center !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-row2 { display:flex !important; align-items:center !important; gap:8px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-row3 { display:flex !important; align-items:center !important; gap:10px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-colw { min-width:270px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-grey { color:#6b7280 !important; font-size:12px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-acc { color:var(--ac) !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-m0 { margin:0 !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-ml { margin-left:6px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-m6 { margin-top:6px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-m8 { margin-top:8px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-f13 { font-size:13px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-w170 { width:170px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-w130 { width:130px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-w120 { width:120px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-w26 { width:26px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-titlebox { margin-left:-8px !important; min-width:520px !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-bigin { font-size:15px !important; font-weight:700 !important; }
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr.sec2 td { background:var(--acs); color:var(--ac); font-weight:700; font-size:10.5px; letter-spacing:.1em; height:30px; }
+:where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr.tot td.cf-r, :where(body.sp-dois_cashflow_sheet) .cf-mini-tbl tr.big td.cf-r { padding-right:12px; }
+:where(body.sp-dois_cashflow_sheet) .cf-item input.n { width:100px; flex:none; }
+:where(body.sp-dois_cashflow_sheet) .cf-tbl td .cf-item { min-width:230px; }
+
 :root { --css-ok: 1; }
