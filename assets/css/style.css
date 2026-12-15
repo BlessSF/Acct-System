@@ -5596,4 +5596,11 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { backgro
 :where(body.sp-dois_cashflow_sheet) .cf-item input.n { width:100px; flex:none; }
 :where(body.sp-dois_cashflow_sheet) .cf-tbl td .cf-item { min-width:230px; }
 
+:where(body.sp-dois_cashflow_sheet) .cf-sumgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+@media(max-width:1350px){:where(body.sp-dois_cashflow_sheet) .cf-sumgrid{grid-template-columns:1fr}}
+:where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-mini-tbl input.n{min-width:0;width:100%}
+:where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-mini-tbl td.k{white-space:normal}
+:where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-item input.n{width:96px;flex:none}
+:where(body.sp-dois_cashflow_sheet) .cf-sumgrid .cf-mini-tbl td.k input{font-size:12.5px}
+
 :root { --css-ok: 1; }

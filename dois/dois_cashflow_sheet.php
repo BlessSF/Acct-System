@@ -125,7 +125,7 @@ include '../layout.php';
   };
   var LIST_TITLE = {unp: 'UNPAID (STAFF/CORP) — list', own: "OWNER'S UNPAID — list", adv: 'ADV DEPOSIT — list', rel: 'OUTSTANDING / RELEASED CHECKS — list', pay: 'ACCNT PAYABLES (FOR CHECK ISSUANCES) — list'};
 
-  var TABS = [['b1','2026'],['b2','2026-NEW'],['wd','PERSONAL WITHDRAWAL'],['cs','CF STATEMENT'],['fs','CASHFLOWFS']];
+  var TABS = [['sm','SUMMARY'],['b1','2026'],['b2','2026-NEW'],['wd','PERSONAL WITHDRAWAL'],['cs','CF STATEMENT'],['fs','CASHFLOWFS']];
   var DEF_TITLE = {b1: 'DOIS CASH FLOW BALANCE', b2: 'DOIS CASH FLOW BALANCE — MONTH END'};
   function tabName(k) { var n = (S.names || {})[k]; return has(n) ? n : TABS.filter(function (t) { return t[0] === k; })[0][1]; }
 
@@ -136,19 +136,28 @@ include '../layout.php';
   function newWdSec(asof) { var rows = []; for (var i = 0; i < 5; i++) rows.push(newWdRow()); return {id: uid(), asof: asof || '', rows: rows, roi: [newRoiRow()]}; }
   function newCsCol() { return {id: uid(), date: '', begin: '', v: {}, actual: ''}; }
   function newFsBlk() { return {id: uid(), month: '', v: {}, ex: [{l: '', v: ''}, {l: '', v: ''}, {l: '', v: ''}], adjl: ''}; }
+  function mkItems(a) { return a.map(function (l) { return {l: l, v: ''}; }); }
+  function newSm() {
+    return {month: '', beg: '', bank: {}, is: {}, cf: {}, dep: '',
+      ar: mkItems(['STAFF & CORP-UNPAID','MEDREP-UNPAID',"M' NIKKI-UNPAID",'SIR BUDOY-UNPAID',"STAFF CA'S"]),
+      pay: mkItems(['BILLING FROM COMMI','MEDREP-ADVANCE DEPO','','','']),
+      adds: mkItems(['TAX REIMBURSEMENT','SELLING OF OLD MOTORCYCLE']),
+      less: mkItems(['HERO RENT & HOUSING LOAN','SIR BUDOY PERSONAL PULL-OUT'])};
+  }
   function defaults() {
     return {
       b1: {cols: [newBsCol()]}, b2: {cols: [newBsCol()]},
       wd: {secs: [newWdSec()]},
       cs: {cols: [newCsCol()]},
-      fs: {blocks: [newFsBlk()]}
+      fs: {blocks: [newFsBlk()]},
+      sm: newSm()
     };
   }
   var S = INIT || defaults();
   (function fix() { if (!S.names) S.names = {}; var d = defaults(); Object.keys(d).forEach(function (k) { if (!S[k]) S[k] = d[k]; }); })();
 
   var tab = (location.hash || '').replace('#', '');
-  if (!TABS.some(function (t) { return t[0] === tab; })) tab = 'b1';
+  if (!TABS.some(function (t) { return t[0] === tab; })) tab = 'sm';
 
   // ── path get/set ────────────────────────────────────────
   function getP(path) { return path.split('.').reduce(function (o, k) { return o == null ? o : o[k]; }, S); }
@@ -255,6 +264,71 @@ include '../layout.php';
       var b = document.querySelector('[data-p="' + key + '.cols.' + i + '.begin"]');
       if (b) b.placeholder = i > 0 ? 'auto = ' + fmt(calc[i - 1].ef - N(S[key].cols[i].pull)) : 'enter beginning fund';
     });
+  }
+
+
+  // ── render: SUMMARY (Income Statement | Cashflow | Bank Balance Sheet) ──
+  function smCalc() {
+    var m = S.sm, v = function (g, k) { return N((m[g] || {})[k]); };
+    var bt = BANK.reduce(function (a, b) { return a + N(m.bank[b[0]]); }, 0), at = sumList(m.ar), pt = sumList(m.pay);
+    var extra = bt + at - pt, beg = N(m.beg), inc = extra - beg;
+    var gross = v('is', 'sales') - v('is', 'cogs');
+    var lessTot = v('is', 'opex') + v('is', 'gen') + v('is', 'extra') + v('is', 'disc');
+    var netAfter = gross - lessTot;
+    var cfNet = v('is', 'sales') - v('cf', 'purch') - v('cf', 'opex');
+    var fsNet = netAfter + N(m.dep) + sumList(m.adds) - sumList(m.less);
+    return {bt: bt, at: at, pt: pt, extra: extra, inc: inc, gross: gross, lessTot: lessTot, netAfter: netAfter, cfNet: cfNet,
+      vIsCf: netAfter - cfNet, vCogs: v('cf', 'purch') - v('is', 'cogs'),
+      fsNet: fsNet, vari: fsNet - inc, cfExp: beg + v('is', 'sales') - v('cf', 'purch') - v('cf', 'opex') + N(m.dep), vCf: extra - (beg + v('is', 'sales') - v('cf', 'purch') - v('cf', 'opex') + N(m.dep))};
+  }
+  function renderSm() {
+    function row(label, path, ph) { return '<tr><td class="k">' + label + '</td><td>' + numIn(path, ph) + '</td></tr>'; }
+    function calc(label, id, cls) { return '<tr class="' + (cls || 'tot') + '"><td class="k">' + label + '</td><td class="num" data-c="sm:' + id + '"></td></tr>'; }
+    function items(g, addLabel) {
+      var o = (S.sm[g] || []).map(function (r, j) { return '<tr><td class="k">' + inp('sm.' + g + '.' + j + '.l', '', 'Particulars') + '</td><td><div class="cf-item">' + numIn('sm.' + g + '.' + j + '.v') + '<button class="cf-x" data-act="smdel" data-g="' + g + '" data-j="' + j + '">×</button></div></td></tr>'; }).join('');
+      return o + '<tr><td class="k" colspan="2"><button class="cf-add" data-act="smadd" data-g="' + g + '">+ ' + addLabel + '</button></td></tr>';
+    }
+    var h = '<div class="cf-card"><div class="cf-ttl"><div class="cf-row2"><b class="cf-f13">SUMMARY FOR</b><div class="cf-w170">' + inp('sm.month', '', '', 'month') + '</div><b class="cf-acc" data-c="sm:lbl"></b></div></div>';
+    h += '<div class="cf-kpis">' + kpi('Net after extra expenses', 'sm:k_net') + kpi('FS net income', 'sm:k_fs') + kpi('Bank balance sheet (increase)', 'sm:k_inc') + kpi('Variance', 'sm:k_vari', 'hi') + '</div>';
+    h += '<div class="cf-sumgrid">';
+    // left: income statement
+    h += '<div><table class="cf-mini-tbl"><thead><tr><th colspan="2">INCOME STATEMENT</th></tr></thead><tbody>' +
+      row('SALES', 'sm.is.sales') + row('COGS', 'sm.is.cogs') + calc('GROSS (Sales − COGS)', 'gross') +
+      '<tr class="sec2"><td colspan="2">LESS:</td></tr>' +
+      row('OPERATING EXP.', 'sm.is.opex') + row('GEN & ADMN EXP.', 'sm.is.gen') + row('EXTRA EXP.', 'sm.is.extra') + row('DISCOUNT EXP.', 'sm.is.disc') + calc('TOTAL EXPENSES', 'lessTot') +
+      calc('Net after Extra Expenses', 'netAfter', 'big') +
+      '<tr class="sec2"><td colspan="2">FS DATA</td></tr>' +
+      calc('Net after Extra Expenses', 'netAfter2') + row('DEPRECIATION', 'sm.dep') + items('adds', 'Add line') +
+      '<tr class="sec2"><td colspan="2">LESS</td></tr>' + items('less', 'Add line') +
+      calc('NET INCOME', 'fsNet', 'big') + calc('BANK BALANCE SHEET (increase)', 'inc2') + calc('VARIANCE', 'vari', 'big') +
+      '</tbody></table></div>';
+    // middle: cashflow
+    h += '<div><table class="cf-mini-tbl"><thead><tr><th colspan="2">CASHFLOW</th></tr></thead><tbody>' +
+      calc('SALES INCOME', 'cfSales') + row('INVTRY PURCH (less)', 'sm.cf.purch') + row('OPERATING EXP. (less)', 'sm.cf.opex') + calc('CASHFLOW NET', 'cfNet', 'big') +
+      calc('VARIANCE INCOME STATEMENT VS CASHFLOW', 'vIsCf') + calc('VARIANCE COGS VS INVENTORY PURCHASE', 'vCogs') +
+      '<tr class="sec2"><td colspan="2">BALANCE CHECK</td></tr>' +
+      calc('Beginning + Sales − Purch − Op Exp + Depreciation', 'cfExp') + calc('Bank balance sheet extra fund', 'extra2') + calc('DIFFERENCE', 'vCf', 'big') +
+      '</tbody></table></div>';
+    // right: bank balance sheet
+    h += '<div><table class="cf-mini-tbl"><thead><tr><th colspan="2">BANK BALANCE SHEET</th></tr></thead><tbody>' +
+      row('BEG BALANCE', 'sm.beg') +
+      '<tr class="sec2"><td colspan="2">BANK BALANCES:</td></tr>' +
+      BANK.map(function (b) { return row(b[1], 'sm.bank.' + b[0]); }).join('') + calc('TOTAL:', 'bt') +
+      '<tr class="sec2"><td colspan="2">RECEIVABLES:</td></tr>' + items('ar', 'Add receivable') + calc('TOTAL:', 'at') +
+      '<tr class="sec2"><td colspan="2">PAYABLES:</td></tr>' + items('pay', 'Add payable') + calc('TOTAL:', 'pt') +
+      calc('EXTRA FUND (Bank + Receivables − Payables)', 'extra', 'big') + calc('INCREASE (Extra Fund − Beg Balance)', 'inc', 'big') +
+      '</tbody></table></div>';
+    h += '</div><div class="cf-note">Formulas — Net after Extra Expenses = Sales − COGS − (Operating + Gen &amp; Admin + Extra + Discount) · Cashflow Net = Sales − Inventory Purchase − Operating Exp · FS Net Income = Net after Extra + Depreciation + added lines − less lines · Variance = FS Net Income − Bank Balance Sheet Increase · Extra Fund = Bank + Receivables − Payables · Increase = Extra Fund − Beg Balance.</div></div>';
+    return h;
+  }
+  function recalcSm() {
+    var r = smCalc(), m = S.sm;
+    var map = {gross: r.gross, lessTot: r.lessTot, netAfter: r.netAfter, netAfter2: r.netAfter, fsNet: r.fsNet, inc: r.inc, inc2: r.inc, vari: r.vari, cfSales: N((m.is || {}).sales), cfNet: r.cfNet, vIsCf: r.vIsCf, vCogs: r.vCogs, cfExp: r.cfExp, extra: r.extra, extra2: r.extra, vCf: r.vCf, bt: r.bt, at: r.at, pt: r.pt};
+    Object.keys(map).forEach(function (k) {
+      document.querySelectorAll('[data-c="sm:' + k + '"]').forEach(function (el) { el.textContent = fmt(map[k]); el.classList.toggle('cf-neg', map[k] < 0); });
+    });
+    setK('sm:k_net', r.netAfter); setK('sm:k_fs', r.fsNet); setK('sm:k_inc', r.inc); setK('sm:k_vari', r.vari);
+    var l = document.querySelector('[data-c="sm:lbl"]'); if (l) l.textContent = m.month ? monthLabel(m.month) : '';
   }
 
   // ── render: PERSONAL WITHDRAWAL ─────────────────────────
@@ -439,7 +513,8 @@ include '../layout.php';
   function render() {
     renderTabs();
     var body = document.getElementById('cfBody'), h = '';
-    if (tab === 'b1') h = renderBs('b1', DEF_TITLE.b1, 'Bank balances, receivables and payables per date. Add a column for each cut-off date.');
+    if (tab === 'sm') h = renderSm();
+    else if (tab === 'b1') h = renderBs('b1', DEF_TITLE.b1, 'Bank balances, receivables and payables per date. Add a column for each cut-off date.');
     else if (tab === 'wd') h = renderWd();
     else if (tab === 'cs') h = renderCs();
     else if (tab === 'b2') h = renderBs('b2', DEF_TITLE.b2, 'Month-end balance sheet (feeds CASHFLOWFS). Add a column for each month-end.');
@@ -448,7 +523,7 @@ include '../layout.php';
     recalc();
   }
   function recalc() {
-    if (tab === 'b1') recalcBs('b1'); else if (tab === 'b2') recalcBs('b2');
+    if (tab === 'sm') recalcSm(); else if (tab === 'b1') recalcBs('b1'); else if (tab === 'b2') recalcBs('b2');
     else if (tab === 'wd') recalcWd(); else if (tab === 'cs') recalcCs(); else if (tab === 'fs') recalcFs();
   }
 
@@ -516,6 +591,8 @@ include '../layout.php';
       var key = tab === 'b1' ? 'b1' : 'b2';
       S[key].cols.forEach(function (c) { if (c.date) c.pull = String(round2(wdMonthTotal(ym(c.date)))); });
     }
+    else if (a === 'smadd') S.sm[g].push({l: '', v: ''});
+    else if (a === 'smdel') S.sm[g].splice(j, 1);
     else if (a === 'wdaddsec') S.wd.secs.push(newWdSec());
     else if (a === 'wddelsec') { if (confirm('Remove this month and all its withdrawals?')) S.wd.secs.splice(si, 1); else done = false; }
     else if (a === 'wdaddrow') S.wd.secs[si].rows.push(newWdRow());
