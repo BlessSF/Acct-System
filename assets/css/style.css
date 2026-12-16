@@ -5713,4 +5713,12 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { backgro
 :where(body.page-vendor_masterlist) .vm-table tbody tr:last-child td{border-bottom:1px solid #d5d9e0}
 :where(body.page-vendor_masterlist) .vm-table td.td-act{box-shadow:none;border-left:1px solid #d5d9e0}
 
+@media(hover:hover){:where(body.page-vendor_masterlist) .vm-table .vm-del{opacity:1}}
+:where(body.page-vendor_masterlist) .vm-del{display:inline-flex;align-items:center;gap:5px;color:#8b93a1;padding:6px 8px;border-radius:7px}
+:where(body.page-vendor_masterlist) .vm-del svg{display:block;flex:none}
+:where(body.page-vendor_masterlist) .vm-del .lbl{font-size:.74rem;font-weight:700}
+:where(body.page-vendor_masterlist) .vm-del:hover{color:#b91c1c;background:#fef2f2}
+:where(body.page-vendor_masterlist) .vm-del.armed{color:#fff;background:#dc3545;border-color:#dc3545}
+:where(body.page-vendor_masterlist) .vm-table .c-act{width:130px}
+
 :root { --css-ok: 1; }

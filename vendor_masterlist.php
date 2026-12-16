@@ -92,8 +92,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_update'])) {
     if (!$id) { echo json_encode(['ok' => false, 'msg' => 'Missing ID']); exit; }
     $sets = []; $vals = [];
     foreach ($TXT_COLS as $f) {
+        if (!array_key_exists($f, $_POST)) continue; // keep columns the page no longer shows (e.g. document_type)
         $sets[] = "`$f`=?";
-        $vals[] = trim($_POST[$f] ?? '');
+        $vals[] = trim($_POST[$f]);
     }
     $sets[] = '`saved_by`=?'; $vals[] = $user['name'];
     $vals[] = $id;
@@ -339,8 +340,7 @@ include 'layout.php';
         <th class="c-vnv sortable" data-sort="vat_status">V / NV<em class="sar"></em></th>
         <th class="c-addr sortable" data-sort="address">Address<em class="sar"></em></th>
         <th class="c-part">Particulars</th>
-        <th class="c-doc">Document type</th>
-        <th class="c-ct">Contact</th>
+                <th class="c-ct">Contact</th>
         <th class="c-nt">Notes</th>
         <th class="c-act"></th>
       </tr>
@@ -353,7 +353,7 @@ include 'layout.php';
       </tr>
       <?php endforeach; ?>
     <?php else: ?>
-      <tr id="empty-row"><td colspan="10" class="vm-empty">No vendors yet. Click <b>+ Add vendor</b> to start.</td></tr>
+      <tr id="empty-row"><td colspan="9" class="vm-empty">No vendors yet. Click <b>+ Add vendor</b> to start.</td></tr>
     <?php endif; ?>
     </tbody>
   </table>
@@ -386,8 +386,8 @@ function renderVMRow(array $r, int $no): string {
     return '<td class="td-no">' . $no . '</td>'
          . '<td class="td-tin">' . $inp('tin', ' mono') . $dup . '</td>' . $in('company_name')
          . '<td class="td-vnv"><select class="vmi-sel vat-' . $vat . '" data-col="vat_status" onchange="vmEdit(this)"><option value="V"' . ($vat==='V'?' selected':'') . '>V</option><option value="NV"' . ($vat==='NV'?' selected':'') . '>NV</option></select></td>'
-         . $in('address') . $in('particulars') . $in('document_type') . $in('contact') . $in('notes')
-         . '<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>';
+         . $in('address') . $in('particulars') . $in('contact') . $in('notes')
+         . '<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" aria-label="Delete vendor" onclick="vmDelete(this)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 10v6M14 10v6"/></svg><span class="lbl"></span></button></td>';
 }
 ?>
 
@@ -472,8 +472,8 @@ function buildRowHTML(r, no) {
     const dup = parseInt(r.is_dup) ? '<span class="dupb" title="Another vendor has this TIN">dup</span>' : '';
     return `<td class="td-no">${no}</td><td class="td-tin">${inp('tin',' mono')}${dup}</td><td>${inp('company_name')}</td>` +
       `<td class="td-vnv"><select class="vmi-sel vat-${vat}" data-col="vat_status" onchange="vmEdit(this)"><option value="V"${vat==='V'?' selected':''}>V</option><option value="NV"${vat==='NV'?' selected':''}>NV</option></select></td>` +
-      `<td>${inp('address')}</td><td>${inp('particulars')}</td><td>${inp('document_type')}</td><td>${inp('contact')}</td><td>${inp('notes')}</td>` +
-      `<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>`;
+      `<td>${inp('address')}</td><td>${inp('particulars')}</td><td>${inp('contact')}</td><td>${inp('notes')}</td>` +
+      `<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" aria-label="Delete vendor" onclick="vmDelete(this)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/><path d="M10 10v6M14 10v6"/></svg><span class="lbl"></span></button></td>`;
 }
 // Enter = go to the same column in the next row
 function vmKey(e, el) {
@@ -505,7 +505,7 @@ async function vmLoadPage(page, perPage, q) {
     vmLoading = true;
     page = Math.max(1, page); perPage = perPage || vmPerPage; q = (q !== undefined) ? q : vmQuery;
     const tbody = document.getElementById('vm-tbody');
-    tbody.innerHTML = '<tr><td colspan="10" class="vm-empty">Loading…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="vm-empty">Loading…</td></tr>';
     try {
         const res = await fetch(`vendor_masterlist.php?ajax_page=1&p=${page}&per=${perPage}&q=${encodeURIComponent(q)}&f=${encodeURIComponent(vmFilter)}&sort=${vmSort}&dir=${vmDir}`);
         const data = await res.json();
@@ -514,7 +514,7 @@ async function vmLoadPage(page, perPage, q) {
         vmApplyStats(data.stats);
         tbody.innerHTML = '';
         if (!data.rows.length) {
-            tbody.innerHTML = '<tr id="empty-row"><td colspan="10" class="vm-empty">No vendors found</td></tr>';
+            tbody.innerHTML = '<tr id="empty-row"><td colspan="9" class="vm-empty">No vendors found</td></tr>';
         } else {
             data.rows.forEach((r, i) => {
                 const tr = document.createElement('tr');
@@ -525,7 +525,7 @@ async function vmLoadPage(page, perPage, q) {
         }
         vmUpdateUI();
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="10" class="vm-empty vm-err">Error: ${esc(e.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="vm-empty vm-err">Error: ${esc(e.message)}</td></tr>`;
     }
     vmLoading = false;
 }
@@ -578,14 +578,14 @@ function addRow() {
 async function vmDelete(btn) {
     const row = btn.closest('tr');
     if (btn.dataset.armed !== '1') {
-        btn.dataset.armed = '1'; btn.textContent = 'Sure?'; btn.classList.add('armed');
-        setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = '0'; btn.textContent = 'Delete'; btn.classList.remove('armed'); } }, 3000);
+        btn.dataset.armed = '1'; btn.querySelector('.lbl').textContent = 'Sure?'; btn.classList.add('armed');
+        setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = '0'; btn.querySelector('.lbl').textContent = ''; btn.classList.remove('armed'); } }, 3000);
         return;
     }
     const id = row.dataset.id;
     clearTimeout(vmTimers.get(row));
     if (!id) { row.remove(); return; }
-    btn.disabled = true; btn.textContent = '…';
+    btn.disabled = true; btn.querySelector('.lbl').textContent = '…';
     const fd = new FormData(); fd.append('ajax_delete', '1'); fd.append('id', id);
     try {
         const res = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
@@ -599,7 +599,7 @@ async function vmDelete(btn) {
         }, 200);
         vmState('', 'Vendor deleted'); vmRefreshStats();
     } catch (e) {
-        btn.disabled = false; btn.textContent = 'Delete'; btn.dataset.armed = '0'; btn.classList.remove('armed');
+        btn.disabled = false; btn.querySelector('.lbl').textContent = ''; btn.dataset.armed = '0'; btn.classList.remove('armed');
         vmState('err', 'Not deleted — ' + e.message);
     }
 }
