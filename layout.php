@@ -586,18 +586,22 @@ body[class*="_sales_report"] input[type=number]::-webkit-inner-spin-button{-webk
     <a href="<?= BASE_URL ?>/h/h_carwash_summary_report.php" class="nav-item <?= ($activePage==='h_carwash_summary' || basename($_SERVER['SCRIPT_NAME'])==='h_carwash_summary_report.php')?'active':'' ?>">
       <span class="ni">📊</span> <?= isBranch() ? 'Carwash Summary' : 'H Carwash Summary' ?>
     </a>
+    <?php if (!isBranch()): /* hidden for the H branch login */ ?>
     <a href="<?= BASE_URL ?>/h/h_carwash_income_statement.php" class="nav-item <?= ($activePage==='h_carwash_income_statement')?'active':'' ?>">
       <span class="ni">📑</span> <?= isBranch() ? 'Carwash Income Statement' : 'H Carwash Income Statement' ?>
     </a>
+    <?php endif; ?>
     <a href="<?= BASE_URL ?>/h/h_cogs.php" class="nav-item <?= ($activePage==='h_cogs')?'active':'' ?>">
       <span class="ni">📦</span> <?= isBranch() ? 'COGS' : 'H COGS' ?>
     </a>
     <a href="<?= BASE_URL ?>/h/h_cogs_monitoring.php" class="nav-item <?= ($activePage==='h_cogs_monitoring')?'active':'' ?>">
       <span class="ni">📈</span> <?= isBranch() ? 'COGS Monitoring' : 'H COGS Monitoring' ?>
     </a>
+    <?php if (!isBranch()): /* hidden for the H branch login */ ?>
     <a href="<?= BASE_URL ?>/h/h_carwash_cogs.php" class="nav-item <?= ($activePage==='h_carwash_cogs')?'active':'' ?>">
       <span class="ni">🚗</span> <?= isBranch() ? 'Carwash COGS' : 'H Carwash COGS' ?>
     </a>
+    <?php endif; ?>
     <a href="<?= BASE_URL ?>/h/h_expenses.php" class="nav-item <?= ($activePage==='h_expenses')?'active':'' ?>">
       <span class="ni">🧾</span> <?= isBranch() ? 'Expenses' : 'H Expenses' ?>
     </a>
