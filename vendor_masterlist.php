@@ -216,62 +216,78 @@ if (isset($_GET['export_csv'])) {
     exit;
 }
 
+// ── Query helpers (search + quick filter + sort) ──────────
+const VM_DUP_JOIN = "LEFT JOIN (SELECT tin AS dtin FROM vendor_masterlist_unified WHERE tin <> '' GROUP BY tin HAVING COUNT(*) > 1) d ON d.dtin = t.tin";
+function vmWhere(string $q, string $f, array &$params): string {
+    $w = [];
+    if ($q !== '') {
+        $w[] = "(t.company_name LIKE ? OR t.tin LIKE ? OR t.address LIKE ? OR t.particulars LIKE ?)";
+        $params = array_merge($params, array_fill(0, 4, "%$q%"));
+    }
+    switch ($f) {
+        case 'v':      $w[] = "(t.vat_status IS NULL OR t.vat_status <> 'NV')"; break;
+        case 'nv':     $w[] = "t.vat_status = 'NV'"; break;
+        case 'notin':  $w[] = "(t.tin = '' OR t.tin IS NULL)"; break;
+        case 'noaddr': $w[] = "(t.address = '' OR t.address IS NULL)"; break;
+        case 'dup':    $w[] = "d.dtin IS NOT NULL"; break;
+    }
+    return $w ? 'WHERE ' . implode(' AND ', $w) : '';
+}
+function vmOrder(string $sort, string $dir): string {
+    $cols = ['company_name' => 't.company_name', 'tin' => 't.tin', 'vat_status' => 't.vat_status', 'address' => 't.address'];
+    $col = $cols[$sort] ?? 't.company_name';
+    return "ORDER BY $col " . (strtolower($dir) === 'desc' ? 'DESC' : 'ASC') . ", t.id ASC";
+}
+function vmStats(PDO $pdo): array {
+    $r = $pdo->query("SELECT COUNT(*) total, COALESCE(SUM(vat_status IS NULL OR vat_status <> 'NV'),0) v, COALESCE(SUM(vat_status = 'NV'),0) nv,
+                             COALESCE(SUM(tin='' OR tin IS NULL),0) notin, COALESCE(SUM(address='' OR address IS NULL),0) noaddr
+                      FROM vendor_masterlist_unified")->fetch();
+    $dup = (int)$pdo->query("SELECT COUNT(*) FROM (SELECT 1 FROM vendor_masterlist_unified WHERE tin <> '' GROUP BY tin HAVING COUNT(*) > 1) x")->fetchColumn();
+    return ['total' => (int)$r['total'], 'v' => (int)$r['v'], 'nv' => (int)$r['nv'], 'notin' => (int)$r['notin'], 'noaddr' => (int)$r['noaddr'], 'dup' => $dup];
+}
+function vmFetch(PDO $pdo, string $q, string $f, string $sort, string $dir, int $limit, int $offset): array {
+    $params = [];
+    $where = vmWhere($q, $f, $params);
+    $c = $pdo->prepare("SELECT COUNT(*) FROM vendor_masterlist_unified t " . VM_DUP_JOIN . " $where");
+    $c->execute($params);
+    $total = (int)$c->fetchColumn();
+    $st = $pdo->prepare("SELECT t.*, (d.dtin IS NOT NULL) AS is_dup FROM vendor_masterlist_unified t " . VM_DUP_JOIN . " $where " . vmOrder($sort, $dir) . " LIMIT $limit OFFSET $offset");
+    $st->execute($params);
+    return [$st->fetchAll(), $total];
+}
+
+if (isset($_GET['ajax_stats'])) {
+    header('Content-Type: application/json');
+    echo json_encode(['ok' => true, 'stats' => vmStats($pdo)]);
+    exit;
+}
+
 // ── AJAX: Fetch page (JSON) ───────────────────────────────
 if (isset($_GET['ajax_page'])) {
     header('Content-Type: application/json');
     $q      = trim($_GET['q'] ?? '');
+    $f      = $_GET['f'] ?? '';
     $page   = max(1, (int)($_GET['p'] ?? 1));
     $limit  = min(200, max(10, (int)($_GET['per'] ?? 50)));
     $offset = ($page - 1) * $limit;
-
-    $where = ''; $params = [];
-    if ($q) {
-        $where  = "WHERE company_name LIKE ? OR tin LIKE ? OR address LIKE ? OR particulars LIKE ?";
-        $params = array_fill(0, 4, "%$q%");
-    }
-
-    $total = (int)$pdo->prepare("SELECT COUNT(*) FROM vendor_masterlist_unified $where")
-                      ->execute($params) ? $pdo->prepare("SELECT COUNT(*) FROM vendor_masterlist_unified $where")->execute($params) : 0;
-    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM vendor_masterlist_unified $where");
-    $cntStmt->execute($params);
-    $total = (int)$cntStmt->fetchColumn();
-
-    $dataStmt = $pdo->prepare("SELECT * FROM vendor_masterlist_unified $where ORDER BY company_name ASC, id ASC LIMIT $limit OFFSET $offset");
-    $dataStmt->execute($params);
-    $rows = $dataStmt->fetchAll();
-
+    [$rows, $total] = vmFetch($pdo, $q, $f, $_GET['sort'] ?? '', $_GET['dir'] ?? '', $limit, $offset);
     echo json_encode([
-        'ok'         => true,
-        'rows'       => $rows,
-        'total'      => $total,
-        'page'       => $page,
-        'per_page'   => $limit,
-        'total_pages'=> (int)ceil($total / $limit),
-        'offset'     => $offset,
+        'ok' => true, 'rows' => $rows, 'total' => $total, 'page' => $page, 'per_page' => $limit,
+        'total_pages' => (int)ceil($total / $limit), 'offset' => $offset, 'stats' => vmStats($pdo),
     ]);
     exit;
 }
 
-// ── Initial page load: just get total count + first page ──
+// ── Initial page load: first page server-side ─────────────
 $fSearch  = trim($_GET['q'] ?? '');
 $fPage    = max(1, (int)($_GET['p'] ?? 1));
 $fPerPage = min(200, max(10, (int)($_GET['per'] ?? 50)));
-
-$where = ''; $params = [];
-if ($fSearch) {
-    $where  = "WHERE company_name LIKE ? OR tin LIKE ? OR address LIKE ? OR particulars LIKE ?";
-    $params = array_fill(0, 4, "%$fSearch%");
-}
-$cntStmt = $pdo->prepare("SELECT COUNT(*) FROM vendor_masterlist_unified $where");
-$cntStmt->execute($params);
-$totalCount = (int)$cntStmt->fetchColumn();
-
-// Load only first page server-side for initial render
-$offset = ($fPage - 1) * $fPerPage;
-$fOffset = $offset;
-$dataStmt = $pdo->prepare("SELECT * FROM vendor_masterlist_unified $where ORDER BY company_name ASC, id ASC LIMIT $fPerPage OFFSET $offset");
-$dataStmt->execute($params);
-$rows = $dataStmt->fetchAll();
+$fFilter  = in_array($_GET['f'] ?? '', ['v','nv','notin','noaddr','dup'], true) ? $_GET['f'] : '';
+$fSort    = in_array($_GET['sort'] ?? '', ['company_name','tin','vat_status','address'], true) ? $_GET['sort'] : 'company_name';
+$fDir     = (($_GET['dir'] ?? '') === 'desc') ? 'desc' : 'asc';
+$fOffset  = ($fPage - 1) * $fPerPage;
+[$rows, $totalCount] = vmFetch($pdo, $fSearch, $fFilter, $fSort, $fDir, $fPerPage, $fOffset);
+$stats = vmStats($pdo);
 
 $pageTitle  = 'Vendor Masterlist';
 $activePage = 'vendor_masterlist';
@@ -283,13 +299,21 @@ include 'layout.php';
 <div class="vm-head">
   <div>
     <h1 class="vm-title">Vendor Masterlist</h1>
-    <div class="vm-sub">Shared by all branches · <span id="vm-total-badge"><?= $totalCount ?></span> vendors</div>
+    <div class="vm-sub">One shared registry for every branch. Click any cell to edit; changes save by themselves.</div>
   </div>
   <div class="vm-state" id="vm-state"><i></i><span>All changes saved automatically</span></div>
 </div>
 
+<div class="vm-stats" id="vm-stats">
+  <div class="vm-stat"><span>Total vendors</span><b data-s="total"><?= $stats['total'] ?></b></div>
+  <div class="vm-stat"><span>VAT (V)</span><b data-s="v"><?= $stats['v'] ?></b></div>
+  <div class="vm-stat"><span>Non-VAT (NV)</span><b data-s="nv"><?= $stats['nv'] ?></b></div>
+  <div class="vm-stat warn"><span>Missing TIN</span><b data-s="notin"><?= $stats['notin'] ?></b></div>
+  <div class="vm-stat warn"><span>Duplicate TIN</span><b data-s="dup"><?= $stats['dup'] ?></b></div>
+</div>
+
 <form method="GET" class="vm-bar" id="filterForm">
-  <input type="text" name="q" class="vm-search" placeholder="Search vendor, TIN, address…" value="<?= htmlspecialchars($fSearch) ?>">
+  <input type="text" name="q" class="vm-search" placeholder="Search vendor, TIN, address, particulars…" value="<?= htmlspecialchars($fSearch) ?>">
   <button type="submit" class="vm-btn">Search</button>
   <?php if ($fSearch): ?><a href="vendor_masterlist.php" class="vm-btn">Reset</a><?php endif; ?>
   <span class="vm-gap"></span>
@@ -299,15 +323,21 @@ include 'layout.php';
   <button type="button" class="vm-btn vm-btn-primary" onclick="addRow()">+ Add vendor</button>
 </form>
 
+<div class="vm-chips" id="vm-chips">
+  <?php foreach (['' => 'All', 'v' => 'VAT', 'nv' => 'Non-VAT', 'notin' => 'No TIN', 'noaddr' => 'No address', 'dup' => 'Duplicate TIN'] as $k => $lab): ?>
+  <button type="button" class="vm-chip<?= $fFilter === $k ? ' on' : '' ?>" data-f="<?= $k ?>"><?= $lab ?></button>
+  <?php endforeach; ?>
+</div>
+
 <div class="vm-wrap">
   <table class="vm-table" id="vmt">
     <thead>
       <tr>
         <th class="c-no">No.</th>
-        <th class="c-tin">TIN</th>
-        <th class="c-co">Name of supplier</th>
-        <th class="c-vnv">V / NV</th>
-        <th class="c-addr">Address</th>
+        <th class="c-tin sortable" data-sort="tin">TIN<em class="sar"></em></th>
+        <th class="c-co sortable" data-sort="company_name">Name of supplier<em class="sar"></em></th>
+        <th class="c-vnv sortable" data-sort="vat_status">V / NV<em class="sar"></em></th>
+        <th class="c-addr sortable" data-sort="address">Address<em class="sar"></em></th>
         <th class="c-part">Particulars</th>
         <th class="c-doc">Document type</th>
         <th class="c-ct">Contact</th>
@@ -350,9 +380,11 @@ include 'layout.php';
 function renderVMRow(array $r, int $no): string {
     $d = fn($k) => htmlspecialchars($r[$k] ?? '');
     $vat = ($r['vat_status'] ?? 'V') === 'NV' ? 'NV' : 'V';
-    $in = fn($col, $cls = '') => '<td><input type="text" class="vmi' . $cls . '" data-col="' . $col . '" value="' . $d($col) . '" placeholder="—" oninput="vmEdit(this)"></td>';
+    $inp = fn($col, $cls = '') => '<input type="text" class="vmi' . $cls . '" data-col="' . $col . '" value="' . $d($col) . '" placeholder="—" oninput="vmEdit(this)" onkeydown="vmKey(event,this)">';
+    $in = fn($col, $cls = '') => '<td>' . $inp($col, $cls) . '</td>';
+    $dup = (int)($r['is_dup'] ?? 0) ? '<span class="dupb" title="Another vendor has this TIN">dup</span>' : '';
     return '<td class="td-no">' . $no . '</td>'
-         . $in('tin', ' mono') . $in('company_name')
+         . '<td class="td-tin">' . $inp('tin', ' mono') . $dup . '</td>' . $in('company_name')
          . '<td class="td-vnv"><select class="vmi-sel vat-' . $vat . '" data-col="vat_status" onchange="vmEdit(this)"><option value="V"' . ($vat==='V'?' selected':'') . '>V</option><option value="NV"' . ($vat==='NV'?' selected':'') . '>NV</option></select></td>'
          . $in('address') . $in('particulars') . $in('document_type') . $in('contact') . $in('notes')
          . '<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>';
@@ -368,6 +400,10 @@ let vmTotal       = <?= $totalCount ?>;
 let vmTotalPages  = Math.max(1, Math.ceil(vmTotal / vmPerPage));
 let vmQuery       = <?= json_encode($fSearch) ?>;
 let vmLoading     = false;
+let vmFilter      = <?= json_encode($fFilter) ?>;
+let vmSort        = <?= json_encode($fSort) ?>;
+let vmDir         = <?= json_encode($fDir) ?>;
+let vmStatTimer   = null;
 const vmTimers    = new WeakMap();
 let vmPending     = 0;
 
@@ -416,6 +452,7 @@ async function vmSaveRow(row) {
             vmTotal++; vmUpdateUI();
         }
         vmSetRowState(row, 'ok', 'Saved');
+        vmRefreshStats();
     } catch (e) {
         vmSetRowState(row, 'err', e.message);
         vmState('err', 'Not saved — ' + e.message);
@@ -431,11 +468,37 @@ window.addEventListener('beforeunload', e => { if (vmPending > 0 || document.que
 // ── Pagination ────────────────────────────────────────────
 function buildRowHTML(r, no) {
     const vat = (r.vat_status || 'V') === 'NV' ? 'NV' : 'V';
-    const inp = (col, cls) => `<td><input type="text" class="vmi${cls||''}" data-col="${col}" value="${esc(r[col])}" placeholder="—" oninput="vmEdit(this)"></td>`;
-    return `<td class="td-no">${no}</td>` + inp('tin',' mono') + inp('company_name') +
+    const inp = (col, cls) => `<input type="text" class="vmi${cls||''}" data-col="${col}" value="${esc(r[col])}" placeholder="—" oninput="vmEdit(this)" onkeydown="vmKey(event,this)">`;
+    const dup = parseInt(r.is_dup) ? '<span class="dupb" title="Another vendor has this TIN">dup</span>' : '';
+    return `<td class="td-no">${no}</td><td class="td-tin">${inp('tin',' mono')}${dup}</td><td>${inp('company_name')}</td>` +
       `<td class="td-vnv"><select class="vmi-sel vat-${vat}" data-col="vat_status" onchange="vmEdit(this)"><option value="V"${vat==='V'?' selected':''}>V</option><option value="NV"${vat==='NV'?' selected':''}>NV</option></select></td>` +
-      inp('address') + inp('particulars') + inp('document_type') + inp('contact') + inp('notes') +
+      `<td>${inp('address')}</td><td>${inp('particulars')}</td><td>${inp('document_type')}</td><td>${inp('contact')}</td><td>${inp('notes')}</td>` +
       `<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>`;
+}
+// Enter = go to the same column in the next row
+function vmKey(e, el) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const next = el.closest('tr').nextElementSibling;
+    const t = next && next.querySelector(`[data-col="${el.dataset.col}"]`);
+    if (t) t.focus();
+}
+function vmApplyStats(st) {
+    if (!st) return;
+    Object.keys(st).forEach(k => { const e = document.querySelector(`[data-s="${k}"]`); if (e) e.textContent = st[k]; });
+}
+function vmRefreshStats() {
+    clearTimeout(vmStatTimer);
+    vmStatTimer = setTimeout(async () => {
+        try { const r = await fetch('vendor_masterlist.php?ajax_stats=1'); const d = await r.json(); if (d.ok) vmApplyStats(d.stats); } catch (e) {}
+    }, 600);
+}
+function vmMarkSort() {
+    document.querySelectorAll('#vmt th.sortable').forEach(th => {
+        const on = th.dataset.sort === vmSort;
+        th.classList.toggle('on', on);
+        th.querySelector('.sar').textContent = on ? (vmDir === 'desc' ? '▼' : '▲') : '';
+    });
 }
 async function vmLoadPage(page, perPage, q) {
     if (vmLoading) return;
@@ -444,10 +507,11 @@ async function vmLoadPage(page, perPage, q) {
     const tbody = document.getElementById('vm-tbody');
     tbody.innerHTML = '<tr><td colspan="10" class="vm-empty">Loading…</td></tr>';
     try {
-        const res = await fetch(`vendor_masterlist.php?ajax_page=1&p=${page}&per=${perPage}&q=${encodeURIComponent(q)}`);
+        const res = await fetch(`vendor_masterlist.php?ajax_page=1&p=${page}&per=${perPage}&q=${encodeURIComponent(q)}&f=${encodeURIComponent(vmFilter)}&sort=${vmSort}&dir=${vmDir}`);
         const data = await res.json();
         if (!data.ok) throw new Error(data.msg || 'Error');
         vmCurrentPage = data.page; vmPerPage = data.per_page; vmTotal = data.total; vmTotalPages = data.total_pages; vmQuery = q;
+        vmApplyStats(data.stats);
         tbody.innerHTML = '';
         if (!data.rows.length) {
             tbody.innerHTML = '<tr id="empty-row"><td colspan="10" class="vm-empty">No vendors found</td></tr>';
@@ -481,7 +545,18 @@ function vmPrevPage() { if (vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1); }
 function vmNextPage() { if (vmCurrentPage < vmTotalPages) vmLoadPage(vmCurrentPage + 1); }
 
 document.addEventListener('DOMContentLoaded', () => {
-    vmUpdateUI();
+    vmUpdateUI(); vmMarkSort();
+    document.getElementById('vm-chips').addEventListener('click', e => {
+        const b = e.target.closest('.vm-chip'); if (!b) return;
+        vmFilter = b.dataset.f;
+        document.querySelectorAll('.vm-chip').forEach(c => c.classList.toggle('on', c === b));
+        vmLoadPage(1, vmPerPage, vmQuery);
+    });
+    document.querySelector('#vmt thead').addEventListener('click', e => {
+        const th = e.target.closest('th.sortable'); if (!th) return;
+        if (vmSort === th.dataset.sort) vmDir = vmDir === 'asc' ? 'desc' : 'asc'; else { vmSort = th.dataset.sort; vmDir = 'asc'; }
+        vmMarkSort(); vmLoadPage(1, vmPerPage, vmQuery);
+    });
     const form = document.getElementById('filterForm');
     form.addEventListener('submit', e => { e.preventDefault(); vmLoadPage(1, vmPerPage, form.querySelector('[name="q"]').value.trim()); });
     const resetA = form.querySelector('a[href="vendor_masterlist.php"]');
@@ -522,7 +597,7 @@ async function vmDelete(btn) {
             const left = document.querySelectorAll('#vm-tbody tr[data-id]').length;
             if (left === 0 && vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1); else if (left === 0) vmLoadPage(1); else vmUpdateUI();
         }, 200);
-        vmState('', 'Vendor deleted');
+        vmState('', 'Vendor deleted'); vmRefreshStats();
     } catch (e) {
         btn.disabled = false; btn.textContent = 'Delete'; btn.dataset.armed = '0'; btn.classList.remove('armed');
         vmState('err', 'Not deleted — ' + e.message);
