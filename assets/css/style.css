@@ -5702,4 +5702,15 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { backgro
 @media(max-width:900px){:where(body.page-vendor_masterlist) .vm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 :where(body.page-vendor_masterlist) .vm-table .c-tin{width:200px;min-width:200px}
 
+:where(body.page-vendor_masterlist) .vm-table .c-doc{display:none}
+:where(body.page-vendor_masterlist) .vm-table thead th:not(:last-child),:where(body.page-vendor_masterlist) .vm-table tbody td:not(:last-child){border-right:1px solid #e3e6ea}
+:where(body.page-vendor_masterlist) .vm-table td.td-act{border-left:0}
+
+:where(body.page-vendor_masterlist) .vm-wrap{border-color:#c9ced6}
+:where(body.page-vendor_masterlist) .vm-table thead th{border-bottom:1px solid #c9ced6}
+:where(body.page-vendor_masterlist) .vm-table tbody td{border-bottom:1px solid #d5d9e0}
+:where(body.page-vendor_masterlist) .vm-table thead th:not(:last-child),:where(body.page-vendor_masterlist) .vm-table tbody td:not(:last-child){border-right:1px solid #d5d9e0}
+:where(body.page-vendor_masterlist) .vm-table tbody tr:last-child td{border-bottom:1px solid #d5d9e0}
+:where(body.page-vendor_masterlist) .vm-table td.td-act{box-shadow:none;border-left:1px solid #d5d9e0}
+
 :root { --css-ok: 1; }
