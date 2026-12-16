@@ -334,17 +334,17 @@ include '../layout.php';
   // ── render: PERSONAL WITHDRAWAL ─────────────────────────
   function wdTable(si) {
     var s = S.wd.secs[si], h = '';
-    h += '<table class="cf-mini-tbl"><thead><tr><th class="cf-w130">DATE</th><th>DESCRIPTION</th><th class="cf-w120 cf-thr">AMOUNT</th><th class="cf-w150">PULL OUT FROM</th><th class="cf-w26"></th></tr></thead><tbody>';
+    h += '<div class="cf-scroll"><table class="cf-tbl cf-wdtbl"><thead><tr><th class="cf-wc1">DATE</th><th class="cf-wc2">DESCRIPTION</th><th class="cf-wc3 cf-thr">AMOUNT</th><th class="cf-wc4">PULL OUT FROM</th><th class="cf-wc5"></th></tr></thead><tbody>';
     s.rows.forEach(function (r, j) {
       h += '<tr><td>' + inp('wd.secs.' + si + '.rows.' + j + '.d', '', '', 'date') + '</td><td>' + inp('wd.secs.' + si + '.rows.' + j + '.p', '', 'Description') + '</td><td>' + numIn('wd.secs.' + si + '.rows.' + j + '.a') + '</td><td>' + inp('wd.secs.' + si + '.rows.' + j + '.r', '', 'OPERATION / GRAB / COH') + '</td><td><button class="cf-x" data-act="wddelrow" data-si="' + si + '" data-j="' + j + '">×</button></td></tr>';
     });
-    h += '<tr class="tot"><td></td><td class="cf-r">TOTAL</td><td class="num" data-c="wd:' + si + ':rows"></td><td colspan="2"><button class="cf-add" data-act="wdaddrow" data-si="' + si + '">+ Add row</button></td></tr>';
-    h += '<tr class="sec2"><td colspan="5">ROI (return of investment)</td></tr>';
+    h += '<tr class="tot"><td><button class="cf-add" data-act="wdaddrow" data-si="' + si + '">+ Add row</button></td><td class="cf-r">TOTAL</td><td class="num" data-c="wd:' + si + ':rows"></td><td></td><td></td></tr>';
+    h += '<tr class="sec"><td colspan="5">ROI (RETURN OF INVESTMENT)</td></tr>';
     (s.roi || []).forEach(function (r, j) {
       h += '<tr><td></td><td>' + inp('wd.secs.' + si + '.roi.' + j + '.p', '', 'e.g. SIR CHUCK-ROI') + '</td><td>' + numIn('wd.secs.' + si + '.roi.' + j + '.a') + '</td><td></td><td><button class="cf-x" data-act="wddelroi" data-si="' + si + '" data-j="' + j + '">×</button></td></tr>';
     });
-    h += '<tr class="tot"><td></td><td class="cf-r">TOTAL ROI</td><td class="num" data-c="wd:' + si + ':roi"></td><td colspan="2"><button class="cf-add" data-act="wdaddroi" data-si="' + si + '">+ Add ROI row</button></td></tr>';
-    h += '<tr class="big"><td></td><td class="cf-r">TOTAL PULL OUT &amp; ROI</td><td class="num" data-c="wd:' + si + ':tot"></td><td colspan="2"></td></tr></tbody></table>';
+    h += '<tr class="tot"><td><button class="cf-add" data-act="wdaddroi" data-si="' + si + '">+ Add ROI row</button></td><td class="cf-r">TOTAL ROI</td><td class="num" data-c="wd:' + si + ':roi"></td><td></td><td></td></tr>';
+    h += '<tr class="big"><td></td><td class="cf-r">TOTAL PULL OUT &amp; ROI</td><td class="num" data-c="wd:' + si + ':tot"></td><td></td><td></td></tr></tbody></table></div>';
     return h;
   }
   function renderWd() {
