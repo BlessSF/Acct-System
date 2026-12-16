@@ -30,6 +30,24 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS `vendor_masterlist_unified` (
     KEY `idx_tin` (`tin`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
 
+// ── Auto-repair: imported tables can lose AUTO_INCREMENT / PRIMARY KEY on id.
+//    Without it new vendors cannot be saved. Numbers any id=0 / duplicate ids,
+//    then restores PRIMARY KEY + AUTO_INCREMENT. Runs once (no-op when healthy).
+try {
+    $ex = $pdo->query("SELECT EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='vendor_masterlist_unified' AND COLUMN_NAME='id'")->fetchColumn();
+    if ($ex !== false && stripos((string)$ex, 'auto_increment') === false) {
+        $pdo->exec("SET @m := (SELECT COALESCE(MAX(id),0) FROM vendor_masterlist_unified)");
+        $pdo->exec("UPDATE vendor_masterlist_unified SET id = (@m := @m + 1) WHERE id = 0");
+        $dups = $pdo->query("SELECT id, COUNT(*) c FROM vendor_masterlist_unified GROUP BY id HAVING c > 1")->fetchAll();
+        foreach ($dups as $d) {
+            $n = (int)$d['c'] - 1;
+            $pdo->exec("UPDATE vendor_masterlist_unified SET id = (@m := @m + 1) WHERE id = " . (int)$d['id'] . " LIMIT $n");
+        }
+        $hasPk = $pdo->query("SHOW KEYS FROM vendor_masterlist_unified WHERE Key_name='PRIMARY'")->fetch();
+        $pdo->exec("ALTER TABLE vendor_masterlist_unified MODIFY `id` int(11) NOT NULL AUTO_INCREMENT" . ($hasPk ? "" : ", ADD PRIMARY KEY (`id`)"));
+    }
+} catch (Throwable $e) { /* leave as is; saving will report the error */ }
+
 // ── One-time migration: pull unique vendors from old table ──
 $migrated = $pdo->query("SELECT COUNT(*) FROM vendor_masterlist_unified")->fetchColumn();
 if ((int)$migrated === 0) {
@@ -250,6 +268,7 @@ $totalCount = (int)$cntStmt->fetchColumn();
 
 // Load only first page server-side for initial render
 $offset = ($fPage - 1) * $fPerPage;
+$fOffset = $offset;
 $dataStmt = $pdo->prepare("SELECT * FROM vendor_masterlist_unified $where ORDER BY company_name ASC, id ASC LIMIT $fPerPage OFFSET $offset");
 $dataStmt->execute($params);
 $rows = $dataStmt->fetchAll();
@@ -259,522 +278,271 @@ $activePage = 'vendor_masterlist';
 include 'layout.php';
 ?>
 
-<style>
-.vm-outer {
-  width: 100%; overflow-x: auto; overflow-y: visible;
-  border-radius: var(--radius); border: 2px solid #c8a800;
-  background: var(--surface);
-  scrollbar-width: thin; scrollbar-color: #c1c7d0 #f1f3f5;
-  box-shadow: 0 2px 8px rgba(0,0,0,.10);
-}
-.vm-outer::-webkit-scrollbar { height: 8px; }
-.vm-outer::-webkit-scrollbar-track { background: #f1f3f5; }
-.vm-outer::-webkit-scrollbar-thumb { background: #c1c7d0; border-radius: 4px; }
+<link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/style.css?v=<?= @filemtime(__DIR__ . '/assets/css/style.css') ?: time() ?>">
 
-.vm-table { border-collapse: collapse; width: 100%; min-width: 960px; font-size: .75rem; }
-
-/* Gold Excel-style header */
-.vm-table thead th {
-  background: #FFD700;
-  color: #1a1a1a;
-  font-family: var(--font-m); font-size: .60rem; font-weight: 800;
-  text-transform: uppercase; letter-spacing: .07em;
-  padding: 10px 10px; border: 1px solid #c8a800;
-  white-space: nowrap; text-align: center;
-  position: sticky; top: 0; z-index: 20;
-}
-
-.th-no   { width: 42px;  min-width: 42px; }
-.th-tin  { width: 150px; min-width: 150px; }
-.th-co   { width: 220px; min-width: 220px; }
-.th-vnv  { width: 64px;  min-width: 64px; }
-.th-addr { width: 220px; min-width: 220px; }
-.th-part { width: 170px; min-width: 170px; }
-.th-doc  { width: 130px; min-width: 130px; }
-.th-ct   { width: 140px; min-width: 140px; }
-.th-nt   { width: 160px; min-width: 160px; }
-.th-act  { width: 90px;  min-width: 90px; position: sticky; right: 0; z-index: 5; box-shadow: -2px 0 4px rgba(0,0,0,.08); }
-.td-act-sticky { position: sticky; right: 0; z-index: 4; box-shadow: -2px 0 4px rgba(0,0,0,.08); }
-
-/* Excel alternating rows */
-.vm-table tbody tr { border-bottom: 1px solid #d0d8e0; transition: background .1s; }
-.vm-table tbody tr td { background: #ffffff; }
-.vm-table tbody tr td.td-act-sticky { background: #ffffff; }
-.vm-table tbody tr:nth-child(even) td { background: #dce9f7; }
-.vm-table tbody tr:nth-child(even) td.td-act-sticky { background: #dce9f7; }
-.vm-table tbody tr:hover td { background: #c5dcf5 !important; }
-.vm-table thead th.th-act { background: #FFD700; }
-.vm-table td { border: 1px solid #c8d4df; padding: 0; vertical-align: middle; }
-
-.vmi {
-  width: 100%; padding: 7px 8px;
-  background: transparent; border: none; outline: none;
-  color: #1a1d23; font-family: var(--font-h); font-size: .75rem;
-  display: block; box-sizing: border-box;
-}
-.vmi:focus { background: rgba(15,123,92,.06); outline: 1px solid rgba(15,123,92,.35); }
-.vmi.mono { font-family: var(--font-m); font-size: .72rem; }
-
-.td-no {
-  text-align: center; font-family: var(--font-m); font-size: .68rem;
-  color: #555; padding: 0 6px; background: #f0f4f8 !important; font-weight: 600;
-}
-
-.vmi-sel {
-  width: 100%; padding: 6px 4px;
-  background: transparent; border: none; outline: none;
-  font-family: var(--font-m); font-size: .72rem; font-weight: 700;
-  text-align: center; cursor: pointer;
-  appearance: none; -webkit-appearance: none;
-}
-.vmi-sel:focus { background: rgba(15,123,92,.06); }
-
-.bsv {
-  padding: 4px 8px; font-size: .6rem;
-  font-family: var(--font-m); font-weight: 700;
-  background: #f0fdf4; color: #15803d;
-  border: 1px solid #bbf7d0; border-radius: 5px;
-  cursor: pointer; white-space: nowrap;
-  transition: all .13s; display: block; width: 100%; margin-bottom: 3px;
-}
-.bsv:hover { background: #dcfce7; }
-.bsv.saving { opacity:.5; pointer-events:none; }
-.bsv.ok  { background:#dcfce7; color:#15803d; }
-.bsv.err { background:#fff1f2; color:#be123c; border-color:#fecdd3; }
-
-.bdel {
-  padding: 4px 8px; font-size: .6rem;
-  font-family: var(--font-m); font-weight: 700;
-  background: #fff1f2; color: #be123c;
-  border: 1px solid #fecdd3; border-radius: 5px;
-  cursor: pointer; white-space: nowrap;
-  transition: all .13s; display: block; width: 100%;
-}
-.bdel:hover { background: #ffe4e6; }
-
-.vm-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
-.btn-add-row {
-  display: flex; align-items: center; gap: 7px;
-  padding: 8px 16px; background: var(--accent); color: #fff;
-  border: none; border-radius: 8px; font-size: .8rem; font-weight: 600;
-  cursor: pointer; font-family: var(--font-h);
-  transition: background .15s, transform .1s;
-}
-.btn-add-row:hover { background: #0a6649; transform: translateY(-1px); }
-
-.tfoot-row td {
-  background: #FFD700; color: #1a1a1a;
-  font-family: var(--font-m); font-size: .65rem; font-weight: 800;
-  padding: 8px 10px; border: 1px solid #c8a800; text-align: left;
-}
-
-.scroll-hint {
-  font-family: var(--font-m); font-size: .62rem; color: #92400e;
-  text-align: center; padding: 5px 12px; border-bottom: 1px solid #c8a800;
-  background: #fffbea;
-}
-.toast { position: fixed; top: 68px; right: 22px; z-index: 9999; max-width: 320px; animation: fadeSlideDown .3s ease; }
-.empty-state {
-  text-align: center; padding: 60px 20px;
-  font-family: var(--font-m); font-size: .78rem; color: var(--subtext);
-}
-</style>
-
-<!-- Header -->
-<div class="section-header">
+<div class="vm-head">
   <div>
-    <div class="section-title">Vendor <span>Masterlist</span></div>
-    <div class="section-subtitle">One shared registry for all branches · <span id="vm-total-badge"><?= $totalCount ?></span> vendor<?= $totalCount !== 1 ? 's' : '' ?> total</div>
+    <h1 class="vm-title">Vendor Masterlist</h1>
+    <div class="vm-sub">Shared by all branches · <span id="vm-total-badge"><?= $totalCount ?></span> vendors</div>
   </div>
+  <div class="vm-state" id="vm-state"><i></i><span>All changes saved automatically</span></div>
 </div>
 
-<!-- Controls -->
-<form method="GET" class="vm-controls" id="filterForm">
-  <input type="text" name="q" class="form-control" placeholder="Search vendor, TIN, address…"
-         value="<?= htmlspecialchars($fSearch) ?>" style="max-width:280px">
-  <button type="submit" class="btn btn-ghost btn-sm">Search</button>
-  <?php if ($fSearch): ?>
-  <a href="vendor_masterlist.php" class="btn btn-ghost btn-sm">Reset</a>
-  <?php endif; ?>
-  <button type="button" class="btn-add-row" onclick="addRow()">+ Add Vendor</button>
-  <a href="vendor_masterlist.php?export_csv=1<?= $fSearch ? '&q='.urlencode($fSearch) : '' ?>"
-     class="btn btn-ghost btn-sm" style="color:var(--accent3);border-color:rgba(251,191,36,.25);background:rgba(251,191,36,.06)">
-    ⬇ Download CSV
-  </a>
+<form method="GET" class="vm-bar" id="filterForm">
+  <input type="text" name="q" class="vm-search" placeholder="Search vendor, TIN, address…" value="<?= htmlspecialchars($fSearch) ?>">
+  <button type="submit" class="vm-btn">Search</button>
+  <?php if ($fSearch): ?><a href="vendor_masterlist.php" class="vm-btn">Reset</a><?php endif; ?>
+  <span class="vm-gap"></span>
+  <a href="vendor_masterlist.php?export_csv=1<?= $fSearch ? '&q='.urlencode($fSearch) : '' ?>" class="vm-btn">Download CSV</a>
+  <button type="button" class="vm-btn" onclick="openImport()">Import Excel</button>
+  <button type="button" class="vm-btn vm-btn-danger" onclick="confirmClearAll()">Clear all</button>
+  <button type="button" class="vm-btn vm-btn-primary" onclick="addRow()">+ Add vendor</button>
 </form>
-<button type="button" onclick="confirmClearAll()"
-        style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;
-               background:#dc3545;color:#fff;border:none;border-radius:8px;
-               font-family:var(--font-h);font-size:.78rem;font-weight:700;cursor:pointer;
-               transition:background .15s;box-shadow:0 2px 6px rgba(220,53,69,.3)"
-        onmouseover="this.style.background='#b02a37'" onmouseout="this.style.background='#dc3545'">
-  🗑 Clear All
-</button>
-<button type="button" onclick="openImport()"
-        style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;
-               background:#1D6F42;color:#fff;border:none;border-radius:8px;
-               font-family:var(--font-h);font-size:.78rem;font-weight:700;cursor:pointer;
-               transition:background .15s;box-shadow:0 2px 6px rgba(29,111,66,.3)"
-        onmouseover="this.style.background='#155231'" onmouseout="this.style.background='#1D6F42'">
-  📥 Import Excel
-</button>
-<span style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)">
-  <strong><?= count($rows) ?></strong> vendor<?= count($rows) !== 1 ? 's' : '' ?>
-</span>
-<span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-m);font-size:.72rem;color:var(--subtext);margin-left:10px">
-  Show
-  <select id="vm-page-size" class="form-control" style="padding:4px 8px;width:auto" onchange="vmChangePageSize(this.value)">
-    <option value="25">25</option>
-    <option value="50">50</option>
-    <option value="100">100</option>
-    <option value="all">All</option>
-  </select>
-</span>
 
-<!-- Table -->
-<div class="vm-outer">
-  <?php if (count($rows) > 8): ?>
-  <div class="scroll-hint">← Scroll horizontally to see all columns →</div>
-  <?php endif; ?>
+<div class="vm-wrap">
   <table class="vm-table" id="vmt">
     <thead>
       <tr>
-        <th class="th-no">NO.</th>
-        <th class="th-tin">TIN</th>
-        <th class="th-co">NAME OF SUPPLIERS</th>
-        <th class="th-vnv">V / NV</th>
-        <th class="th-addr">ADDRESS</th>
-        <th class="th-part">PARTICULARS / DESC.</th>
-        <th class="th-doc">DOCUMENT TYPE</th>
-        <th class="th-ct">CONTACT</th>
-        <th class="th-nt">NOTES</th>
-        <th class="th-act">ACTION</th>
+        <th class="c-no">No.</th>
+        <th class="c-tin">TIN</th>
+        <th class="c-co">Name of supplier</th>
+        <th class="c-vnv">V / NV</th>
+        <th class="c-addr">Address</th>
+        <th class="c-part">Particulars</th>
+        <th class="c-doc">Document type</th>
+        <th class="c-ct">Contact</th>
+        <th class="c-nt">Notes</th>
+        <th class="c-act"></th>
       </tr>
     </thead>
     <tbody id="vm-tbody">
     <?php if ($rows): ?>
       <?php foreach ($rows as $i => $r): ?>
       <tr id="row<?= $r['id'] ?>" data-id="<?= $r['id'] ?>">
-        <?= renderVMRow($r, $i + 1) ?>
+        <?= renderVMRow($r, $fOffset + $i + 1) ?>
       </tr>
       <?php endforeach; ?>
     <?php else: ?>
-      <tr id="empty-row">
-        <td colspan="10" class="empty-state">
-          No vendors yet — click <strong>+ Add Vendor</strong> to get started
-        </td>
-      </tr>
+      <tr id="empty-row"><td colspan="10" class="vm-empty">No vendors yet. Click <b>+ Add vendor</b> to start.</td></tr>
     <?php endif; ?>
     </tbody>
-    <tfoot>
-      <tr class="tfoot-row">
-        <td colspan="10">
-          TOTAL: <span id="vm-count"><?= $totalCount ?></span> vendor<?= $totalCount !== 1 ? 's' : '' ?> — Shared across all branches
-        </td>
-      </tr>
-    </tfoot>
   </table>
 </div>
 
-<div class="vm-pagination" style="display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-top:10px;padding:8px 2px">
-  <span id="vm-page-info" style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)"></span>
-  <span style="display:inline-flex;align-items:center;gap:8px">
-    <label style="font-family:var(--font-m);font-size:.7rem;color:var(--subtext)">Per page:</label>
-    <select id="vm-page-size" class="form-control" style="padding:4px 8px;width:auto" onchange="vmChangePageSize(this.value)">
-      <option value="25">25</option>
-      <option value="50" selected>50</option>
-      <option value="100">100</option>
-      <option value="200">200</option>
+<div class="vm-pager">
+  <span id="vm-page-info" class="vm-muted"></span>
+  <span class="vm-pager-ctl">
+    <label class="vm-muted" for="vm-page-size">Per page</label>
+    <select id="vm-page-size" class="vm-select" onchange="vmChangePageSize(this.value)">
+      <option value="25"<?= $fPerPage==25?' selected':'' ?>>25</option>
+      <option value="50"<?= $fPerPage==50?' selected':'' ?>>50</option>
+      <option value="100"<?= $fPerPage==100?' selected':'' ?>>100</option>
+      <option value="200"<?= $fPerPage==200?' selected':'' ?>>200</option>
     </select>
-    <button type="button" id="vm-prev-btn" class="btn btn-ghost btn-sm" onclick="vmPrevPage()">‹ Prev</button>
-    <span id="vm-page-label" style="font-family:var(--font-m);font-size:.72rem;color:var(--subtext)"></span>
-    <button type="button" id="vm-next-btn" class="btn btn-ghost btn-sm" onclick="vmNextPage()">Next ›</button>
+    <button type="button" id="vm-prev-btn" class="vm-btn" onclick="vmPrevPage()">‹ Prev</button>
+    <span id="vm-page-label" class="vm-muted"></span>
+    <button type="button" id="vm-next-btn" class="vm-btn" onclick="vmNextPage()">Next ›</button>
   </span>
 </div>
-
-<div style="margin-top:12px">
-  <button class="btn-add-row" onclick="addRow()">+ Add Vendor</button>
-</div>
+<span id="vm-count" class="vm-hide"><?= $totalCount ?></span>
 
 <?php
 function renderVMRow(array $r, int $no): string {
     $d = fn($k) => htmlspecialchars($r[$k] ?? '');
-    $vatVal = $r['vat_status'] ?? 'V';
-
-    $html  = '<td class="td-no">' . $no . '</td>';
-    $html .= '<td><input type="text" class="vmi mono" data-col="tin"           value="' . $d('tin')           . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="company_name"  value="' . $d('company_name')  . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td style="text-align:center">';
-    $html .= '<select class="vmi-sel" data-col="vat_status" onchange="markDirty(this)">';
-    $html .= '<option value="V"'  . ($vatVal === 'V'  ? ' selected' : '') . ' style="color:#15803d">V</option>';
-    $html .= '<option value="NV"' . ($vatVal === 'NV' ? ' selected' : '') . ' style="color:#b45309">NV</option>';
-    $html .= '</select></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="address"       value="' . $d('address')       . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="particulars"   value="' . $d('particulars')   . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="document_type" value="' . $d('document_type') . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="contact"       value="' . $d('contact')       . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td><input type="text" class="vmi"      data-col="notes"         value="' . $d('notes')         . '" placeholder="—" oninput="markDirty(this)"></td>';
-    $html .= '<td class="td-act-sticky" style="padding:4px 5px;text-align:center">';
-    $html .= '<button class="bsv" onclick="saveRow(this)">Update</button>';
-    $html .= '<button class="bdel" onclick="deleteRow(this)">Del</button>';
-    $html .= '</td>';
-    return $html;
+    $vat = ($r['vat_status'] ?? 'V') === 'NV' ? 'NV' : 'V';
+    $in = fn($col, $cls = '') => '<td><input type="text" class="vmi' . $cls . '" data-col="' . $col . '" value="' . $d($col) . '" placeholder="—" oninput="vmEdit(this)"></td>';
+    return '<td class="td-no">' . $no . '</td>'
+         . $in('tin', ' mono') . $in('company_name')
+         . '<td class="td-vnv"><select class="vmi-sel vat-' . $vat . '" data-col="vat_status" onchange="vmEdit(this)"><option value="V"' . ($vat==='V'?' selected':'') . '>V</option><option value="NV"' . ($vat==='NV'?' selected':'') . '>NV</option></select></td>'
+         . $in('address') . $in('particulars') . $in('document_type') . $in('contact') . $in('notes')
+         . '<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>';
 }
 ?>
 
 <script>
+// ── State ─────────────────────────────────────────────────
 let newRowCounter = 0;
-// ── Server-side pagination state ──────────────────────────
 let vmCurrentPage = <?= $fPage ?>;
 let vmPerPage     = <?= $fPerPage ?>;
 let vmTotal       = <?= $totalCount ?>;
 let vmTotalPages  = Math.max(1, Math.ceil(vmTotal / vmPerPage));
 let vmQuery       = <?= json_encode($fSearch) ?>;
 let vmLoading     = false;
+const vmTimers    = new WeakMap();
+let vmPending     = 0;
 
-function markDirty(el) {
+function esc(v) { return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── Header save-state ─────────────────────────────────────
+function vmState(cls, txt) {
+    const el = document.getElementById('vm-state');
+    el.className = 'vm-state ' + cls;
+    el.querySelector('span').textContent = txt;
+}
+function vmSetRowState(row, st, title) {
+    const rs = row.querySelector('.rs');
+    if (!rs) return;
+    rs.className = 'rs ' + st;
+    rs.title = title || '';
+}
+
+// ── Auto-save ─────────────────────────────────────────────
+function vmEdit(el) {
     const row = el.closest('tr');
-    const btn = row?.querySelector('.bsv');
-    if (btn) { btn.textContent = row.dataset.id ? 'Update*' : 'Save'; btn.className = 'bsv'; }
+    if (el.matches('select')) el.className = 'vmi-sel vat-' + el.value;
+    vmSetRowState(row, 'busy', 'Saving…');
+    vmState('busy', 'Saving…');
+    clearTimeout(vmTimers.get(row));
+    vmTimers.set(row, setTimeout(() => vmSaveRow(row), 700));
 }
-
-// ── Server-side pagination ────────────────────────────────
-async function vmLoadPage(page, perPage, q) {
-    if (vmLoading) return;
-    vmLoading = true;
-    page    = Math.max(1, page);
-    perPage = perPage || vmPerPage;
-    q       = (q !== undefined) ? q : vmQuery;
-
-    const tbody = document.getElementById('vm-tbody');
-    tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Loading…</td></tr>';
-
-    try {
-        const url = `vendor_masterlist.php?ajax_page=1&p=${page}&per=${perPage}&q=${encodeURIComponent(q)}`;
-        const res  = await fetch(url);
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.msg || 'Error');
-
-        vmCurrentPage = data.page;
-        vmPerPage     = data.per_page;
-        vmTotal       = data.total;
-        vmTotalPages  = data.total_pages;
-        vmQuery       = q;
-
-        // Re-render rows
-        tbody.innerHTML = '';
-        if (!data.rows.length) {
-            tbody.innerHTML = '<tr id="empty-row"><td colspan="10" class="empty-state">No vendors found</td></tr>';
-        } else {
-            data.rows.forEach((r, i) => {
-                const tr = document.createElement('tr');
-                tr.id         = 'row' + r.id;
-                tr.dataset.id = r.id;
-                tr.innerHTML  = buildRowHTML(r, data.offset + i + 1);
-                tbody.appendChild(tr);
-            });
-        }
-        vmUpdateUI();
-    } catch(e) {
-        tbody.innerHTML = `<tr><td colspan="10" class="empty-state" style="color:#dc2626">Error: ${e.message}</td></tr>`;
-    }
-    vmLoading = false;
+function vmRowHasData(row) {
+    return [...row.querySelectorAll('[data-col]')].some(el => el.dataset.col !== 'vat_status' && el.value.trim() !== '');
 }
-
-function buildRowHTML(r, no) {
-    const d  = k => (r[k] || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    const vV = (r.vat_status || 'V') === 'V';
-    return `
-      <td class="td-no">${no}</td>
-      <td><input type="text" class="vmi mono" data-col="tin"           value="${d('tin')}"           placeholder="—" oninput="markDirty(this)"></td>
-      <td><div class="ac-wrap"><input type="text" class="vmi" data-col="company_name" value="${d('company_name')}" placeholder="—" oninput="markDirty(this);triggerAC(this)" autocomplete="off"><div class="ac-list"></div></div></td>
-      <td style="text-align:center"><select class="vmi-sel" data-col="vat_status" onchange="markDirty(this)">
-        <option value="V"  style="color:#15803d" ${vV  ? 'selected' : ''}>V</option>
-        <option value="NV" style="color:#b45309" ${!vV ? 'selected' : ''}>NV</option>
-      </select></td>
-      <td><input type="text" class="vmi" data-col="address"       value="${d('address')}"       placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi" data-col="particulars"   value="${d('particulars')}"   placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi" data-col="document_type" value="${d('document_type')}" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi" data-col="contact"       value="${d('contact')}"       placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi" data-col="notes"         value="${d('notes')}"         placeholder="—" oninput="markDirty(this)"></td>
-      <td class="td-act-sticky" style="padding:4px 5px;text-align:center">
-        <button class="bsv" onclick="saveRow(this)">Update</button>
-        <button class="bdel" onclick="deleteRow(this)">Del</button>
-      </td>`;
-}
-
-function vmUpdateUI() {
-    const start = (vmCurrentPage - 1) * vmPerPage + 1;
-    const end   = Math.min(vmCurrentPage * vmPerPage, vmTotal);
-    document.getElementById('vm-page-info').textContent =
-        vmTotal === 0 ? 'No vendors' : `Showing ${start}–${end} of ${vmTotal}`;
-    document.getElementById('vm-page-label').textContent =
-        vmTotal === 0 ? '' : `Page ${vmCurrentPage} of ${vmTotalPages}`;
-    document.getElementById('vm-prev-btn').disabled = vmCurrentPage <= 1;
-    document.getElementById('vm-next-btn').disabled = vmCurrentPage >= vmTotalPages;
-    document.getElementById('vm-count').textContent = vmTotal;
-    const badge = document.getElementById('vm-total-badge');
-    if (badge) badge.textContent = vmTotal;
-}
-
-function vmChangePageSize(val) {
-    vmPerPage = parseInt(val);
-    vmLoadPage(1, vmPerPage, vmQuery);
-}
-
-function vmPrevPage() { if (vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1); }
-function vmNextPage() { if (vmCurrentPage < vmTotalPages) vmLoadPage(vmCurrentPage + 1); }
-
-// Search override: intercept form submit → AJAX instead of page reload
-document.addEventListener('DOMContentLoaded', () => {
-    vmUpdateUI();
-    const form = document.getElementById('filterForm');
-    if (form) {
-        form.addEventListener('submit', e => {
-            e.preventDefault();
-            const q = form.querySelector('[name="q"]')?.value.trim() || '';
-            vmLoadPage(1, vmPerPage, q);
-        });
-        // Reset button
-        const resetA = form.querySelector('a[href="vendor_masterlist.php"]');
-        if (resetA) {
-            resetA.addEventListener('click', e => {
-                e.preventDefault();
-                form.querySelector('[name="q"]').value = '';
-                vmLoadPage(1, vmPerPage, '');
-            });
-        }
-    }
-});
-
-function addRow() {
-    const empty = document.getElementById('empty-row');
-    if (empty) empty.remove();
-    const tbody = document.getElementById('vm-tbody');
-    const tr = document.createElement('tr');
-    tr.id = 'new_' + (++newRowCounter);
-    tr.dataset.id = '';
-    tr.innerHTML = `
-      <td class="td-no">*</td>
-      <td><input type="text" class="vmi mono" data-col="tin"           value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi"      data-col="company_name"  value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td style="text-align:center"><select class="vmi-sel" data-col="vat_status" onchange="markDirty(this)">
-        <option value="V" style="color:#15803d">V</option>
-        <option value="NV" style="color:#b45309">NV</option>
-      </select></td>
-      <td><input type="text" class="vmi"      data-col="address"       value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi"      data-col="particulars"   value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi"      data-col="document_type" value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi"      data-col="contact"       value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td><input type="text" class="vmi"      data-col="notes"         value="" placeholder="—" oninput="markDirty(this)"></td>
-      <td class="td-act-sticky" style="padding:4px 5px;text-align:center">
-        <button class="bsv" onclick="saveRow(this)">Save</button>
-      </td>`;
-    tbody.insertBefore(tr, tbody.firstChild); // add to top
-    tr.querySelector('[data-col="tin"]')?.focus();
-}
-
-async function saveRow(btn) {
-    const row = btn.closest('tr');
-    const id  = row.dataset.id;
-    btn.textContent = '…'; btn.className = 'bsv saving';
+async function vmSaveRow(row) {
+    if (row.dataset.saving === '1') { row.dataset.again = '1'; return; }
+    let id = row.dataset.id;
+    if (!id && !vmRowHasData(row)) { vmSetRowState(row, '', ''); vmState('', 'All changes saved automatically'); return; }
+    row.dataset.saving = '1'; vmPending++;
     const fd = new FormData();
     fd.append(id ? 'ajax_update' : 'ajax_add', '1');
     if (id) fd.append('id', id);
     row.querySelectorAll('[data-col]').forEach(el => fd.append(el.dataset.col, el.value || ''));
     try {
-        const res  = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
+        const res = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
         const data = await res.json();
-        if (data.ok) {
-            btn.textContent = 'Update'; btn.className = 'bsv ok';
-            if (!id && data.id) {
-                row.dataset.id = data.id;
-                row.id = 'row' + data.id;
-                const del = document.createElement('button');
-                del.className = 'bdel'; del.textContent = 'Del';
-                del.onclick = function() { deleteRow(this); };
-                btn.parentElement.appendChild(del);
-            }
-            setTimeout(() => { if (btn.className.includes('ok')) btn.className = 'bsv'; }, 2000);
-            showToast('✓ Vendor saved', 'success');
-            updateCount();
-        } else {
-            btn.textContent = 'Error'; btn.className = 'bsv err';
-            showToast('❌ ' + data.msg, 'error');
-            setTimeout(() => { btn.textContent = id ? 'Update' : 'Save'; btn.className = 'bsv'; }, 3000);
+        if (!data.ok) throw new Error(data.msg || 'Could not save');
+        if (!id && data.id) {
+            row.dataset.id = data.id; row.id = 'row' + data.id;
+            vmTotal++; vmUpdateUI();
         }
+        vmSetRowState(row, 'ok', 'Saved');
     } catch (e) {
-        btn.textContent = 'Error'; btn.className = 'bsv err';
-        showToast('❌ Network error', 'error');
-    }
-}
-
-async function deleteRow(btn) {
-    if (!confirm('Delete this vendor from the shared masterlist?')) return;
-    const row = btn.closest('tr');
-    const id  = row.dataset.id;
-    if (!id) { row.remove(); vmTotal = Math.max(0, vmTotal - 1); vmUpdateUI(); return; }
-    const fd = new FormData();
-    fd.append('ajax_delete', '1'); fd.append('id', id);
-    try {
-        const res  = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
-        const data = await res.json();
-        if (data.ok) {
-            row.style.opacity = '0'; row.style.transition = 'opacity .3s';
-            setTimeout(() => {
-                row.remove();
-                vmTotal = Math.max(0, vmTotal - 1);
-                // if last row on page, go to prev page
-                const remaining = document.querySelectorAll('#vm-tbody tr[data-id]').length;
-                if (remaining === 0 && vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1);
-                else vmUpdateUI();
-            }, 300);
-            showToast('✓ Vendor deleted', 'success');
-        } else { showToast('❌ ' + data.msg, 'error'); }
-    } catch (e) { showToast('❌ Network error', 'error'); }
-}
-
-function updateCount() {
-    // kept for compatibility — now uses server total
-    vmUpdateUI();
-}
-
-function showToast(msg, type) {
-    const t = document.createElement('div');
-    t.className = 'flash flash-' + (type || 'success') + ' toast';
-    t.textContent = msg;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), 3500);
-}
-
-async function confirmClearAll() {
-    // First confirmation
-    if (!confirm('⚠️ CLEAR ALL VENDORS?\n\nThis will permanently delete every vendor from the shared masterlist across all branches.\n\nThis action cannot be undone.')) return;
-    // Second confirmation to prevent accidents
-    const typed = prompt('Type DELETE to confirm clearing all vendor records:');
-    if (typed !== 'DELETE') {
-        if (typed !== null) showToast('❌ Cancelled — you must type DELETE exactly', 'error');
+        vmSetRowState(row, 'err', e.message);
+        vmState('err', 'Not saved — ' + e.message);
+        row.dataset.saving = '0'; vmPending--;
         return;
     }
+    row.dataset.saving = '0'; vmPending--;
+    if (row.dataset.again === '1') { row.dataset.again = '0'; vmSaveRow(row); return; }
+    if (vmPending === 0) vmState('', 'Saved ✓ ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}));
+}
+window.addEventListener('beforeunload', e => { if (vmPending > 0 || document.querySelector('.rs.busy')) { e.preventDefault(); e.returnValue = ''; } });
+
+// ── Pagination ────────────────────────────────────────────
+function buildRowHTML(r, no) {
+    const vat = (r.vat_status || 'V') === 'NV' ? 'NV' : 'V';
+    const inp = (col, cls) => `<td><input type="text" class="vmi${cls||''}" data-col="${col}" value="${esc(r[col])}" placeholder="—" oninput="vmEdit(this)"></td>`;
+    return `<td class="td-no">${no}</td>` + inp('tin',' mono') + inp('company_name') +
+      `<td class="td-vnv"><select class="vmi-sel vat-${vat}" data-col="vat_status" onchange="vmEdit(this)"><option value="V"${vat==='V'?' selected':''}>V</option><option value="NV"${vat==='NV'?' selected':''}>NV</option></select></td>` +
+      inp('address') + inp('particulars') + inp('document_type') + inp('contact') + inp('notes') +
+      `<td class="td-act"><span class="rs" title="Saved"></span><button type="button" class="vm-del" title="Delete vendor" onclick="vmDelete(this)">Delete</button></td>`;
+}
+async function vmLoadPage(page, perPage, q) {
+    if (vmLoading) return;
+    vmLoading = true;
+    page = Math.max(1, page); perPage = perPage || vmPerPage; q = (q !== undefined) ? q : vmQuery;
+    const tbody = document.getElementById('vm-tbody');
+    tbody.innerHTML = '<tr><td colspan="10" class="vm-empty">Loading…</td></tr>';
     try {
-        const fd = new FormData();
-        fd.append('ajax_clear_all', '1');
-        const res  = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
+        const res = await fetch(`vendor_masterlist.php?ajax_page=1&p=${page}&per=${perPage}&q=${encodeURIComponent(q)}`);
         const data = await res.json();
-        if (data.ok) {
-            showToast('✓ All vendor records cleared', 'success');
-            vmTotal = 0; vmCurrentPage = 1;
-            vmLoadPage(1, vmPerPage, '');
+        if (!data.ok) throw new Error(data.msg || 'Error');
+        vmCurrentPage = data.page; vmPerPage = data.per_page; vmTotal = data.total; vmTotalPages = data.total_pages; vmQuery = q;
+        tbody.innerHTML = '';
+        if (!data.rows.length) {
+            tbody.innerHTML = '<tr id="empty-row"><td colspan="10" class="vm-empty">No vendors found</td></tr>';
         } else {
-            showToast('❌ ' + (data.msg || 'Error'), 'error');
+            data.rows.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                tr.id = 'row' + r.id; tr.dataset.id = r.id;
+                tr.innerHTML = buildRowHTML(r, data.offset + i + 1);
+                tbody.appendChild(tr);
+            });
         }
+        vmUpdateUI();
     } catch (e) {
-        showToast('❌ Network error', 'error');
+        tbody.innerHTML = `<tr><td colspan="10" class="vm-empty vm-err">Error: ${esc(e.message)}</td></tr>`;
+    }
+    vmLoading = false;
+}
+function vmUpdateUI() {
+    const start = vmTotal === 0 ? 0 : (vmCurrentPage - 1) * vmPerPage + 1;
+    const end = Math.min(vmCurrentPage * vmPerPage, vmTotal);
+    document.getElementById('vm-page-info').textContent = vmTotal === 0 ? 'No vendors' : `Showing ${start}–${end} of ${vmTotal}`;
+    document.getElementById('vm-page-label').textContent = vmTotal === 0 ? '' : `Page ${vmCurrentPage} of ${vmTotalPages}`;
+    document.getElementById('vm-prev-btn').disabled = vmCurrentPage <= 1;
+    document.getElementById('vm-next-btn').disabled = vmCurrentPage >= vmTotalPages;
+    document.getElementById('vm-count').textContent = vmTotal;
+    const badge = document.getElementById('vm-total-badge'); if (badge) badge.textContent = vmTotal;
+}
+function updateCount() { vmUpdateUI(); }
+function vmChangePageSize(val) { vmPerPage = parseInt(val); vmLoadPage(1, vmPerPage, vmQuery); }
+function vmPrevPage() { if (vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1); }
+function vmNextPage() { if (vmCurrentPage < vmTotalPages) vmLoadPage(vmCurrentPage + 1); }
+
+document.addEventListener('DOMContentLoaded', () => {
+    vmUpdateUI();
+    const form = document.getElementById('filterForm');
+    form.addEventListener('submit', e => { e.preventDefault(); vmLoadPage(1, vmPerPage, form.querySelector('[name="q"]').value.trim()); });
+    const resetA = form.querySelector('a[href="vendor_masterlist.php"]');
+    if (resetA) resetA.addEventListener('click', e => { e.preventDefault(); form.querySelector('[name="q"]').value = ''; vmLoadPage(1, vmPerPage, ''); });
+});
+
+// ── Add row (saves itself once something is typed) ───────
+function addRow() {
+    const empty = document.getElementById('empty-row'); if (empty) empty.remove();
+    const tbody = document.getElementById('vm-tbody');
+    const tr = document.createElement('tr');
+    tr.id = 'new_' + (++newRowCounter); tr.dataset.id = '';
+    tr.innerHTML = buildRowHTML({}, '•');
+    tbody.insertBefore(tr, tbody.firstChild);
+    tr.querySelector('[data-col="tin"]').focus();
+}
+
+// ── Delete (two-step in the row, no pop-up) ──────────────
+async function vmDelete(btn) {
+    const row = btn.closest('tr');
+    if (btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1'; btn.textContent = 'Sure?'; btn.classList.add('armed');
+        setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = '0'; btn.textContent = 'Delete'; btn.classList.remove('armed'); } }, 3000);
+        return;
+    }
+    const id = row.dataset.id;
+    clearTimeout(vmTimers.get(row));
+    if (!id) { row.remove(); return; }
+    btn.disabled = true; btn.textContent = '…';
+    const fd = new FormData(); fd.append('ajax_delete', '1'); fd.append('id', id);
+    try {
+        const res = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.msg || 'Could not delete');
+        row.classList.add('gone');
+        setTimeout(() => {
+            row.remove(); vmTotal = Math.max(0, vmTotal - 1);
+            const left = document.querySelectorAll('#vm-tbody tr[data-id]').length;
+            if (left === 0 && vmCurrentPage > 1) vmLoadPage(vmCurrentPage - 1); else if (left === 0) vmLoadPage(1); else vmUpdateUI();
+        }, 200);
+        vmState('', 'Vendor deleted');
+    } catch (e) {
+        btn.disabled = false; btn.textContent = 'Delete'; btn.dataset.armed = '0'; btn.classList.remove('armed');
+        vmState('err', 'Not deleted — ' + e.message);
     }
 }
 
-// ── Initial render ──────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => vmUpdateUI());
+function showToast(msg, type) { vmState(type === 'error' ? 'err' : '', msg.replace(/^[✓❌]\s*/, '')); }
+
+async function confirmClearAll() {
+    if (!confirm('CLEAR ALL VENDORS?\n\nThis permanently deletes every vendor from the shared masterlist across all branches. It cannot be undone.')) return;
+    const typed = prompt('Type DELETE to confirm clearing all vendor records:');
+    if (typed !== 'DELETE') { if (typed !== null) showToast('Cancelled — you must type DELETE exactly', 'error'); return; }
+    try {
+        const fd = new FormData(); fd.append('ajax_clear_all', '1');
+        const res = await fetch('vendor_masterlist.php', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.ok) { showToast('All vendor records cleared', 'success'); vmTotal = 0; vmCurrentPage = 1; vmLoadPage(1, vmPerPage, ''); }
+        else showToast(data.msg || 'Error', 'error');
+    } catch (e) { showToast('Network error', 'error'); }
+}
 </script>
 
 

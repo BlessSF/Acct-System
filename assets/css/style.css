@@ -5617,4 +5617,63 @@ body:is(.page-daily,.page-daily_all,.page-daily_carwash) .dr-foot .btn { backgro
 :where(body.sp-dois_cashflow_sheet) .cf-wdtbl td.cf-r{padding-right:14px}
 :where(body.sp-dois_cashflow_sheet) .cf-wdtbl tr.tot td,:where(body.sp-dois_cashflow_sheet) .cf-wdtbl tr.big td{height:40px}
 
+/* ============================================================
+ *  vendor_masterlist.php   (body.page-vendor_masterlist)
+ * ============================================================ */
+:where(body.page-vendor_masterlist) .vm-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:4px 0 18px}
+:where(body.page-vendor_masterlist) .vm-title{font-size:1.35rem;font-weight:700;letter-spacing:-.01em;margin:0;color:#111827}
+:where(body.page-vendor_masterlist) .vm-sub{font-size:.8rem;color:#6b7280;margin-top:3px}
+:where(body.page-vendor_masterlist) .vm-state{display:flex;align-items:center;gap:7px;font-size:.78rem;color:#6b7280}
+:where(body.page-vendor_masterlist) .vm-state i{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block}
+:where(body.page-vendor_masterlist) .vm-state.busy i{background:#f59e0b}
+:where(body.page-vendor_masterlist) .vm-state.err i{background:#dc3545}
+:where(body.page-vendor_masterlist) .vm-state.err{color:#b91c1c}
+
+:where(body.page-vendor_masterlist) .vm-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+:where(body.page-vendor_masterlist) .vm-gap{flex:1}
+:where(body.page-vendor_masterlist) .vm-search{width:300px;max-width:100%;padding:8px 12px;border:1px solid #d5d9e0;border-radius:8px;background:#fff;font:inherit;font-size:.84rem;color:#111827}
+:where(body.page-vendor_masterlist) .vm-search:focus,:where(body.page-vendor_masterlist) .vm-select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(15,123,92,.12)}
+:where(body.page-vendor_masterlist) .vm-btn{display:inline-flex;align-items:center;padding:8px 13px;border:1px solid #d5d9e0;border-radius:8px;background:#fff;color:#374151;font:inherit;font-size:.82rem;font-weight:600;cursor:pointer;text-decoration:none;line-height:1.2}
+:where(body.page-vendor_masterlist) .vm-btn:hover{background:#f5f6f8;border-color:#c3c9d2}
+:where(body.page-vendor_masterlist) .vm-btn:disabled{opacity:.45;cursor:default}
+:where(body.page-vendor_masterlist) .vm-btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+:where(body.page-vendor_masterlist) .vm-btn-primary:hover{background:var(--accent);filter:brightness(.93);border-color:var(--accent)}
+:where(body.page-vendor_masterlist) .vm-btn-danger{color:#b91c1c}
+:where(body.page-vendor_masterlist) .vm-btn-danger:hover{background:#fef2f2;border-color:#f3c4c4}
+:where(body.page-vendor_masterlist) .vm-select{padding:6px 9px;border:1px solid #d5d9e0;border-radius:8px;background:#fff;font:inherit;font-size:.8rem;color:#374151}
+
+:where(body.page-vendor_masterlist) .vm-wrap{background:#fff;border:1px solid #e3e6ea;border-radius:10px;overflow:auto;max-height:calc(100vh - 290px)}
+:where(body.page-vendor_masterlist) .vm-table{border-collapse:separate;border-spacing:0;width:100%;min-width:1080px;font-size:.82rem}
+:where(body.page-vendor_masterlist) .vm-table thead th{position:sticky;top:0;z-index:3;background:#f6f7f9;color:#6b7280;font-size:.68rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;text-align:left;padding:11px 10px;border-bottom:1px solid #e3e6ea;white-space:nowrap}
+:where(body.page-vendor_masterlist) .vm-table td{padding:0;border-bottom:1px solid #eef0f3;vertical-align:middle;background:#fff}
+:where(body.page-vendor_masterlist) .vm-table tbody tr:hover td{background:#fafbfc}
+:where(body.page-vendor_masterlist) .vm-table tbody tr:last-child td{border-bottom:0}
+:where(body.page-vendor_masterlist) .vm-table .c-no{width:52px}:where(body.page-vendor_masterlist) .vm-table .c-tin{width:150px}:where(body.page-vendor_masterlist) .vm-table .c-co{width:240px}:where(body.page-vendor_masterlist) .vm-table .c-vnv{width:74px}
+:where(body.page-vendor_masterlist) .vm-table .c-addr{width:240px}:where(body.page-vendor_masterlist) .vm-table .c-part{width:170px}:where(body.page-vendor_masterlist) .vm-table .c-doc{width:130px}:where(body.page-vendor_masterlist) .vm-table .c-ct{width:130px}:where(body.page-vendor_masterlist) .vm-table .c-nt{width:170px}:where(body.page-vendor_masterlist) .vm-table .c-act{width:108px}
+:where(body.page-vendor_masterlist) .vm-table td.td-no{text-align:center;color:#9aa1ad;font-size:.74rem;padding:0 6px}
+:where(body.page-vendor_masterlist) .vmi{display:block;width:100%;box-sizing:border-box;padding:10px 10px;border:0;border-radius:0;background:transparent;font:inherit;font-size:.82rem;color:#111827;outline:0}
+:where(body.page-vendor_masterlist) .vmi.mono{font-family:var(--font-m);font-size:.78rem}
+:where(body.page-vendor_masterlist) .vmi::placeholder{color:#c4c9d1}
+:where(body.page-vendor_masterlist) .vmi:focus{background:#fff;box-shadow:inset 0 0 0 2px var(--accent)}
+:where(body.page-vendor_masterlist) .vmi-sel{display:block;width:100%;padding:9px 6px;border:0;background:transparent;font:inherit;font-size:.78rem;font-weight:700;text-align:center;cursor:pointer;outline:0;-webkit-appearance:none;appearance:none}
+:where(body.page-vendor_masterlist) .vmi-sel.vat-V{color:#15803d}
+:where(body.page-vendor_masterlist) .vmi-sel.vat-NV{color:#b45309}
+:where(body.page-vendor_masterlist) .vmi-sel:focus{box-shadow:inset 0 0 0 2px var(--accent)}
+:where(body.page-vendor_masterlist) .vm-table td.td-act{padding:0 10px;text-align:right;white-space:nowrap;position:sticky;right:0;background:#fff;box-shadow:-1px 0 0 #eef0f3}
+:where(body.page-vendor_masterlist) .vm-table tbody tr:hover td.td-act{background:#fafbfc}
+:where(body.page-vendor_masterlist) .vm-table .rs{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:10px;background:transparent;vertical-align:middle}
+:where(body.page-vendor_masterlist) .vm-table .rs.ok{background:#16a34a;opacity:.55}
+:where(body.page-vendor_masterlist) .vm-table .rs.busy{background:#f59e0b}
+:where(body.page-vendor_masterlist) .vm-table .rs.err{background:#dc3545}
+:where(body.page-vendor_masterlist) .vm-del{border:1px solid transparent;background:transparent;color:#9aa1ad;font:inherit;font-size:.76rem;font-weight:600;padding:4px 8px;border-radius:6px;cursor:pointer}
+:where(body.page-vendor_masterlist) .vm-del:hover{color:#b91c1c;background:#fef2f2}
+:where(body.page-vendor_masterlist) .vm-del.armed{color:#fff;background:#dc3545;border-color:#dc3545}
+:where(body.page-vendor_masterlist) .vm-table tr.gone{opacity:0;transition:opacity .2s}
+:where(body.page-vendor_masterlist) .vm-empty{text-align:center;padding:48px 16px !important;color:#6b7280;font-size:.84rem}
+:where(body.page-vendor_masterlist) .vm-err{color:#b91c1c}
+:where(body.page-vendor_masterlist) .vm-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px}
+:where(body.page-vendor_masterlist) .vm-pager-ctl{display:inline-flex;align-items:center;gap:8px}
+:where(body.page-vendor_masterlist) .vm-muted{font-size:.78rem;color:#6b7280}
+:where(body.page-vendor_masterlist) .vm-hide{display:none}
+
 :root { --css-ok: 1; }
